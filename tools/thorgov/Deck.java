@@ -21,7 +21,7 @@ import java.util.regex.*;
 class Deck {
     static volatile String pkg;                 // the app on the bottom screen, null = none
     static volatile boolean busy, toApp;        // opening/hiding; toApp = the gamepad plays the app instead of the game
-    static volatile long shownAt, goneAt, touchedAt, backAt; static volatile int page, nextPage; // Thor Manager page: 0 none, 1 Apps, 2 Guide
+    static volatile long shownAt, goneAt, touchedAt; static volatile int page, nextPage; // Thor Manager page: 0 none, 1 Apps, 2 Guide
     static final java.util.concurrent.ExecutorService ex = pool("deck"), fx = pool("deckfocus"), net = java.util.concurrent.Executors.newFixedThreadPool(3, r -> { Thread t = new Thread(r, "guide"); t.setDaemon(true); return t; });
     static java.util.concurrent.ExecutorService pool(String n) { return java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, n); t.setDaemon(true); return t; }); }
     static final File PROP = new File(ThorGov.D + "/deck.prop"); static Properties prop;
@@ -50,7 +50,7 @@ class Deck {
         try { ThorGov.atm.getClass().getMethod("startActivityFromRecents", int.class, Class.forName("android.os.Bundle")).invoke(ThorGov.atm, task, null); return true; } catch (Throwable t) { log("game to the front failed: " + (t.getCause() != null ? t.getCause() : t)); return false; }
     }
     static void appFocus(int task) { try { ThorGov.atm.getClass().getMethod("setFocusedTask", int.class).invoke(ThorGov.atm, task); } catch (Throwable t) { log("focus: " + (t.getCause() != null ? t.getCause() : t)); } }
-    static void back() { if (ThorGov.topTaskId > 0 && gameFront(ThorGov.topTaskId)) backAt = System.currentTimeMillis(); }
+    static void back() { if (ThorGov.topTaskId > 0) gameFront(ThorGov.topTaskId); }
     static int backs; static long backMs;
     static void touched() { // a finger came down on the app: Android moves the focus some ms later, take it back at once
         touchedAt = System.currentTimeMillis(); if (!holdsFocus()) return;
@@ -245,7 +245,7 @@ class Deck {
                 } else { if (t != null) { if (close) removeTask(t[0]); else order(t[0], false); } if (game) { sleep(120); if (focusDisp() > 0) back(); } } }
                 pkg = null; log(ThorGov.appName(p) + (close ? " closed" : " hidden"));
             } catch (Throwable e) { log("hide failed: " + e); pkg = null;
-            } finally { ThorGov.guardUntil = Math.max(ThorGov.guardUntil, System.currentTimeMillis() + 700); busy = false; Object x = ThorGov.dash; if (x != null) ThorGov.dash.kick(); }
+            } finally { ThorGov.guardUntil = Math.max(ThorGov.guardUntil, System.currentTimeMillis() + 700); busy = false; ThorGov.Dash x = ThorGov.dash; if (x != null) x.kick(); }
         });
     }
     static void removeTask(int id) throws Exception { ThorGov.atm.getClass().getMethod("removeTask", int.class).invoke(ThorGov.atm, id); }
@@ -346,7 +346,7 @@ class Deck {
 
     // ---------------- installed apps
     static class App { String pkg, cls, label; android.graphics.Bitmap icon; }
-    static volatile List<App> apps = new ArrayList<>(); static volatile long appsAt, appsKey; static volatile boolean appsBusy;
+    static volatile List<App> apps = new ArrayList<>(); static volatile long appsKey; static volatile boolean appsBusy;
     static void loadApps() {
         long key = new File("/data/app").lastModified(); if (appsBusy || !apps.isEmpty() && key == appsKey) return; appsBusy = true;
         new Thread(() -> { try { long t0 = System.currentTimeMillis(); ThorGov.appCtx();
@@ -360,7 +360,8 @@ class Deck {
     }
     static Object icon(Object pm, Class<?> pmc, Object ai) throws Exception { // the system context can't load drawables here (no Application): read it from the app's own resources, as standby does
         Object app = ai.getClass().getField("applicationInfo").get(ai); Object res = pmc.getMethod("getResourcesForApplication", Class.forName("android.content.pm.ApplicationInfo")).invoke(pm, app); int id = (Integer) ai.getClass().getMethod("getIconResource").invoke(ai); if (id == 0) id = app.getClass().getField("icon").getInt(app);
-        return res.getClass().getMethod("getDrawableForDensity", int.class, int.class, Class.forName("android.content.res.Resources$Theme")).invoke(res, id, 480, null); }
+        try { if (id != 0) return res.getClass().getMethod("getDrawableForDensity", int.class, int.class, Class.forName("android.content.res.Resources$Theme")).invoke(res, id, 480, null); } catch (java.lang.reflect.InvocationTargetException e) { }
+        return ai.getClass().getMethod("loadIcon", pmc).invoke(ai, pm); } // no icon of its own, or none at this density: the one Android shows
     static android.graphics.Bitmap bmp(Object dr, int px) throws Exception { Class<?> k = Class.forName("android.graphics.drawable.Drawable"); android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
         k.getMethod("setBounds", int.class, int.class, int.class, int.class).invoke(dr, 0, 0, px, px); k.getMethod("draw", android.graphics.Canvas.class).invoke(dr, new android.graphics.Canvas(b)); return b; }
     static void recent(String p) { List<String> l = new ArrayList<>(Arrays.asList(prop().getProperty("recent", "").split(","))); l.remove(""); l.remove(p); l.add(0, p); while (l.size() > 5) l.remove(5); put("recent", String.join(",", l)); }
@@ -385,8 +386,8 @@ class Deck {
     static final Pattern STEAM = Pattern.compile("href=\"(https://steamcommunity\\.com/sharedfiles/filedetails/\\?id=\\d+)[^\"]*\"(.*?)workshopItemTitle[^>]*>(.*?)</div>", Pattern.DOTALL);
     /** MediaWiki's opensearch: ["zelda",["Title"],[""],["https://..."]] -> the page with exactly this name. */
     static Hit parseWiki(String json, String game) { Matcher m = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(json); List<String> l = new ArrayList<>(); while (m.find()) l.add(m.group(1).replace("\\/", "/")); String u = null, t = null;
-        for (String x : l) { if (x.startsWith("https://strategywiki.org/wiki/") && t != null && norm(x.substring(30)).equals(norm(t))) { u = x; break; } } if (u == null) for (String x : l) if (norm(x).equals(norm(game)) && x != l.get(0)) t = x;
-        if (t != null && u == null) for (String x : l) if (x.startsWith("https://strategywiki.org/wiki/") && norm(x.substring(30)).equals(norm(t))) u = x; return u == null ? null : new Hit(t + " walkthrough", u, "StrategyWiki", false); }
+        for (String x : l) if (norm(x).equals(norm(game)) && x != l.get(0)) t = x;
+        if (t != null) for (String x : l) if (x.startsWith("https://strategywiki.org/wiki/") && norm(x.substring(30)).equals(norm(t))) u = x; return u == null ? null : new Hit(t + " walkthrough", u, "StrategyWiki", false); }
     static String ddg(String q) { return "https://duckduckgo.com/?q=" + enc(q); }
     /** Searches the browser opens itself. "!ducky" is DuckDuckGo's own way to go straight to the first result. */
     static List<Hit> ready(String game, String extra) {
@@ -415,13 +416,14 @@ class Deck {
     static void openHit(Hit h) { String g = game(); if (!g.isEmpty()) put((h.video ? "video." : "guide.") + norm(g), h.url + "\t" + h.title); openUrl(h.url); }
     static String game() { if (gamePkg != null && gameName != null) return gameName; String p = ThorGov.sPkg != null ? ThorGov.sPkg : ThorGov.vis[0]; return p == null || ThorGov.isHome(p) ? "" : ThorGov.gameTitle(p); }
 
-    // ---------------- the two pages in Thor Manager. Touch ids: 350/351 tool row, 1000+ apps, 1100+ guides, 1200+ keys, 1300+ buttons
+    // ---------------- the two pages in Thor Manager. Touch ids: 350/351 tool row, 1100+ guides, 1200+ keys, 1300+ buttons, APP0+ apps (last: any number of them; from 100 apps on they were blank)
+    static final int APP0 = 2000;
     static String query = ""; static boolean keys, videos; static float scroll, maxScroll, grabY, grabS, vel, lastY; static long lastT, pageAt; static boolean dragging; static List<App> shown = new ArrayList<>(); static List<Hit> list = new ArrayList<>(); static String guideGame = "";
     static void pageOpened() { query = ""; keys = false; scroll = vel = 0; pageAt = System.currentTimeMillis(); if (page == 1) loadApps(); else if (page == 2) { guideGame = game(); guide(guideGame, ""); keys = guideGame.isEmpty(); } }
     static void tool(ThorGov.Dash d, int id) { page = id - 349; pageOpened(); d.kick(); }
     static void press(ThorGov.Dash d, int b) {
         if (b == 350 || b == 351) tool(d, b);
-        else if (b >= 1000 && b < 1100) { if (b - 1000 < shown.size()) { App a = shown.get(b - 1000); ThorGov.note("Opening " + a.label); openApp(a); } }
+        else if (b >= APP0) { List<App> l = shown; if (b - APP0 < l.size()) { App a = l.get(b - APP0); ThorGov.note("Opening " + a.label); openApp(a); } }
         else if (b >= 1100 && b < 1200) { if (b - 1100 < list.size()) { Hit h = list.get(b - 1100); openHit(h); } }
         else if (b >= 1200 && b < 1300) { if (query.length() < 40) query += Character.toLowerCase((char) (b - 1200)); scroll = 0; }
         else if (b == 1300) { page = 0; }
@@ -429,7 +431,7 @@ class Deck {
         else if (b == 1302) { if (!query.isEmpty()) query = query.substring(0, query.length() - 1); scroll = 0; }
         else if (b == 1303) { if (!query.isEmpty() && !query.endsWith(" ")) query += " "; }
         else if (b == 1304) { query = ""; scroll = 0; if (page == 2) guide(guideGame, ""); }
-        else if (b == 1305) { keys = false; if (page == 2) { scroll = 0; guide(guideGame, query.trim()); } else if (!shown.isEmpty() && !query.trim().isEmpty()) press(d, 1000); }
+        else if (b == 1305) { keys = false; if (page == 2) { scroll = 0; guide(guideGame, query.trim()); } else if (!shown.isEmpty() && !query.trim().isEmpty()) press(d, APP0); }
         else if (b == 1306 && over != null) backToGame(false); else if (b == 1308 && over != null) backToGame(true);
         else if (b == 1306) { ThorGov.dashOn = false; ThorGov.ui.post(ThorGov::removeDash); page = 0; } // the app is right under Thor Manager
         else if (b == 1307) { hide(false); page = 0; } else if (b == 1308) { hide(true); page = 0; }
@@ -485,7 +487,7 @@ class Deck {
         if (l.isEmpty()) { String m = apps.isEmpty() ? "Reading your apps" : "No app with this name"; d.tx(c, m, (L + R) / 2 - d.tw(m, 26, d.R6) / 2, top + 90 * s, 26, ThorGov.Dash.DIM, d.R6); maxScroll = 0; return; }
         float y = top - scroll; int i = 0;
         for (int part = rec > 0 ? 0 : 1; part < 2; part++) { int end = part == 0 ? rec : l.size(); if (rec > 0) { d.tx(c, part == 0 ? "Recent" : "All apps", L + 6 * s, y + 28 * s, 22, ThorGov.Dash.DIM, d.R7); y += 42 * s; }
-            for (int col = 0; i < end; i++) { App a = l.get(i); float x = L + col * w, cx = x + w / 2; if (y + h > top && y < bot && i < 100) { int id = 1000 + i; d.pushPress(c, id, x, y, x + w, y + h); if (d.pressed == id) d.rr(c, x + 6 * s, y, x + w - 6 * s, y + h - 6 * s, 22, ThorGov.Dash.S2, 0);
+            for (int col = 0; i < end; i++) { App a = l.get(i); float x = L + col * w, cx = x + w / 2; if (y + h > top && y < bot) { int id = APP0 + i; d.pushPress(c, id, x, y, x + w, y + h); if (d.pressed == id) d.rr(c, x + 6 * s, y, x + w - 6 * s, y + h - 6 * s, 22, ThorGov.Dash.S2, 0);
                     float z = 92 * s; if (a.icon != null) { d.p.setColor(0xFFFFFFFF); src.set(0, 0, a.icon.getWidth(), a.icon.getHeight()); dst.set(cx - z / 2, y + 14 * s, cx + z / 2, y + 14 * s + z); d.p.setFilterBitmap(true); c.drawBitmap(a.icon, src, dst, d.p); } else { d.rr(c, cx - z / 2, y + 14 * s, cx + z / 2, y + 14 * s + z, 46, ThorGov.Dash.S3, 0); String f = a.label.isEmpty() ? "?" : a.label.substring(0, 1).toUpperCase(Locale.ROOT); d.tx(c, f, cx - d.tw(f, 40, d.R7) / 2, y + 74 * s, 40, ThorGov.Dash.DIM, d.R7); }
                     String t = d.fit(a.label, 21, d.R6, w - 20 * s); d.tx(c, t, cx - d.tw(t, 21, d.R6) / 2, y + 140 * s, 21, a.pkg.equals(pkg) ? ThorGov.Dash.ACC : ThorGov.Dash.WHITE, d.R6); c.restore(); clipReg(d, x, y, x + w, y + h, top, bot, id); }
                 if (++col == n) { col = 0; if (i + 1 < end) y += h; } }

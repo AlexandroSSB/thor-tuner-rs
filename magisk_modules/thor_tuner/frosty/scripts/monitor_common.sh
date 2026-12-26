@@ -106,7 +106,7 @@ _init_event_pipe() {
 }
 
 _is_frosty_pid() {
-  [ -n "$1" ] && tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -qE '/Frosty/scripts/|screen_toggled'
+  [ -n "$1" ] && tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -qE '/[Ff]rosty/scripts/|screen_toggled'
 }
 
 _start_feed() {

@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
         public void updInstall(final int id, final String url, final long size) {
             new Thread(() -> {
                 String res;
-                try { ready.await(); res = install(url, size); } catch (Throwable t) { res = "ERROR " + t.getMessage(); }
+                try { ready.await(); res = install(url, size); } catch (Throwable t) { new File(filesDir, "update.zip").delete(); new File(filesDir, "update.apk").delete(); res = "ERROR " + t.getMessage(); }
                 js(w, "done(" + id + "," + quote(res) + ")");
             }).start();
         }

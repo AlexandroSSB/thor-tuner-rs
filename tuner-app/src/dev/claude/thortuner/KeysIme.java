@@ -174,7 +174,7 @@ public class KeysIme extends InputMethodService {
                     p.setColor(on ? WHITE : fn ? EDGE_FN : EDGE); c.drawRoundRect(k[0], k[1], k[2], k[3] - 2, rad, rad, p);
                     if (!on) { p.setColor(fn ? FN : KEY); c.drawRoundRect(k[0], k[1] + 1.5f, k[2], k[3], rad, rad, p); }
                 }
-                String t = l.equals(ENTER) ? enterLabel() : l.equals(SPACE) ? "" : l.equals(SHIFT) && caps ? "⇪" : l.length() == 1 && (shift || caps) && layer == 0 ? l.toUpperCase() : l;
+                String t = l.equals(ENTER) ? enterLabel() : l.equals(SPACE) ? "" : l.equals(SHIFT) && caps ? "⇪" : l.length() == 1 && (shift || caps) && layer == 0 ? l.toUpperCase(java.util.Locale.ROOT) : l;
                 boolean word = t.length() > 1; float kh = k[3] - k[1];
                 p.setTextSize(word ? kh * 0.28f : kh * 0.42f); p.setColor(on ? BLACK : l.equals(HIDE) ? MUTE : WHITE);
                 float cx = (k[0] + k[2]) / 2, cy = (k[1] + k[3]) / 2, max = (k[2] - k[0]) * 0.74f, w = p.measureText(t);
@@ -230,7 +230,7 @@ public class KeysIme extends InputMethodService {
                     autoShift(); return;
             }
             if (c == null) return;
-            String t = layer == 0 && (shift || caps) ? l.toUpperCase() : l;
+            String t = layer == 0 && (shift || caps) ? l.toUpperCase(java.util.Locale.ROOT) : l;
             c.commitText(t, 1);
             if (shift && !caps) shift = false;
             capNext = false; if (l.equals(SPACE) || l.equals(".")) autoShift(); else refresh();

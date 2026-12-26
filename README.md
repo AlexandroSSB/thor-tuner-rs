@@ -10,7 +10,7 @@
 **The AYN Thor, tuned by itself.**<br>
 One app that runs clocks, refresh rate, fan, both screens, sound, sleep and battery for every game you play.
 
-![version](https://img.shields.io/badge/version-6.2.0-34D399?style=flat-square&labelColor=19191B)
+![version](https://img.shields.io/badge/version-6.2.1-34D399?style=flat-square&labelColor=19191B)
 ![device](https://img.shields.io/badge/device-AYN%20Thor-F4F4F5?style=flat-square&labelColor=19191B)
 ![root](https://img.shields.io/badge/root-not%20needed-34D399?style=flat-square&labelColor=19191B)
 ![Magisk](https://img.shields.io/badge/Magisk-optional-F4F4F5?style=flat-square&labelColor=19191B)
@@ -325,7 +325,7 @@ You can also support development here:
 
 <a href="https://ko-fi.com/camdendk"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a> <a href="https://buymeacoffee.com/camdendk"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="30"></a>
 
-> **Latest version:** 6.2.0. See [what changed](https://github.com/CamdenDk/thor-tuner/releases/latest).
+> **Latest version:** 6.2.1. See [what changed](https://github.com/CamdenDk/thor-tuner/releases/latest).
 >
 > **Found a bug?** [Open a bug report](https://github.com/CamdenDk/thor-tuner/issues/new/choose). **Questions, ideas or feedback?** [Join the Discussions](https://github.com/CamdenDk/thor-tuner/discussions).
 

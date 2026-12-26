@@ -34,6 +34,7 @@ klock() { kl_n=0
     kl_n=$((kl_n + 1)); [ $kl_n -ge $2 ] && { log "${1##*/}: stuck lock broken"; rm -rf $1 $1.tk; kl_n=0; }; sleep 0.1; done
   echo $$ > $1/pid; }
 kunlock() { rm -rf $1; }
+kl_max() { [ -d $1 ] && [ $(( $(now) - $(stat -c %Y $1) )) -gt 120 ] && echo 1 || echo $2; }   # repair: a lock held for 2 min is stuck, a younger one is a change being made: wait for it
 pkg_ok() { case "$1" in android) return 0 ;; ''|.*|*.|*..*|*[!A-Za-z0-9._]*) return 1 ;; *.*) return 0 ;; esac; return 1; }   # a package name, never a path piece ("..")
 state_set() { kv_put $D/state "$1" "$2"; }
 now() { date +%s; }
@@ -155,7 +156,7 @@ apply_bottom_keys() {  # Thor Keys (bottom-screen keyboard in the app) as the ke
     prev=$(cat $D/ime_prev 2>/dev/null); [ -n "$prev" ] && ime set "$prev" >/dev/null 2>&1; ime disable $K >/dev/null 2>&1; log "keyboard: back to $prev"
   fi
 }
-# ---------- RAM boost: AynRamScript 8.7 (ramboost/, unchanged upstream files) with plus, watching ram_apps.txt ----------
+# ---------- RAM boost: AynRamScript 9.5 (ramboost/, unchanged upstream files) with plus, watching ram_apps.txt ----------
 # It runs from /data/local/tmp (its paths are fixed there); it reads its settings only at start, so a change restarts it.
 RB=/data/local/tmp
 ram_conf() {
@@ -304,9 +305,9 @@ health() {
 repair() {
   load; r=
   case " $1 " in *" all "*|*" config "*) # keep the last value of each key, drop unreadable lines; stale locks off
-    klock $D/set.lock 50
+    klock $D/set.lock $(kl_max $D/set.lock 600)
     grep -E '^[a-z0-9_]+=[a-z0-9-]*$' $CFG 2>/dev/null | awk -F= '{v[$1]=$0; if(!($1 in o)){o[$1]=++n; k[n]=$1}} END{for(i=1;i<=n;i++) print v[k[i]]}' > $CFG.tt && mv -f $CFG.tt $CFG
-    kunlock $D/set.lock; klock $D/fset.lock 50; kunlock $D/fset.lock; [ -d $D/lock ] && [ $(( $(now) - $(stat -c %Y $D/lock) )) -gt 7200 ] && rm -rf $D/lock; lock_free; r="$r settings," ;; esac
+    kunlock $D/set.lock; klock $D/fset.lock $(kl_max $D/fset.lock 900); kunlock $D/fset.lock; [ -d $D/lock ] && [ $(( $(now) - $(stat -c %Y $D/lock) )) -gt 7200 ] && rm -rf $D/lock; lock_free; r="$r settings," ;; esac
   case " $1 " in *" all "*|*" kernel "*) apply_all >/dev/null 2>&1; r="$r system values," ;; esac
   case " $1 " in *" all "*|*" gov "*) [ "$gov" = 1 ] && { up1 '^app_process / ThorGov' && ! [ $(( $(now) - $(stat -c %Y /dev/tt_gov.json 2>/dev/null || echo 0) )) -gt 30 ] || { pkill -f '^app_process / ThorGov'; sleep 1; start_once _gov; r="$r Autopilot,"; }; } ;; esac
   case " $1 " in *" all "*|*" dsp "*) [ "$speaker" = 1 ] && ! up1 '^app_process / ThorDsp' && { pkill -f 'tt.sh _dsploop'; apply_speaker >/dev/null 2>&1; r="$r Speaker DSP,"; } ;; esac
@@ -333,7 +334,7 @@ batt_json() {
 # ---------- crash logs (v5.6): a daemon that died on its own (not stopped: 0, 143 TERM, 137 KILL) leaves its last output in crash.log;
 # ThorGov adds its own uncaught exceptions. The app sends new entries (scrubbed like reports) when "Send crash logs" is on, then acks.
 crash_note() { case $2 in 0|143|137) return ;; esac; [ "$(stat -c %s $D/crash.log 2>/dev/null || echo 0)" -gt 262144 ] && { mv -f $D/crash.log $D/crash.log.1; rm -f $D/crash.sent; }
-  { echo "=== $(date '+%F %T') $1 exited ($2), module $(sed -n 's/^version=//p' $M/module.prop)"; tail -n 40 $3 2>/dev/null | grep -vxE 'Terminated ?|Killed ?'; } >> $D/crash.log; }
+  { echo "=== $(date '+%F %T') $1 exited ($2), module $(sed -n 's/^version=//p' $M/module.prop)"; grep -vxE 'Terminated ?|Killed ?' $3 2>/dev/null | tail -n 40; } >> $D/crash.log; }
 crashes() {  # crashes new: unsent part (stdin: L lines as for report) | crashes ack <size>: mark sent up to there | crashes count
   c=$D/crash.log; sz=$(stat -c %s $c 2>/dev/null || echo 0); at=$(cat $D/crash.sent 2>/dev/null || echo 0); [ "$at" -gt "$sz" ] && at=0
   case "$1" in
@@ -349,15 +350,22 @@ crashes() {  # crashes new: unsent part (stdin: L lines as for report) | crashes
 # short summary for the issue text. Scrubbed: every non-system app package and its name (app1, App1...), the game inside an emulator,
 # e-mail addresses, IP/MAC addresses, the serial number. Never included: app lists, gov_user.prop (ROM names), accounts, gallery files.
 REP_FILES="$D/gov.log $D/tuner.log $D/gov.out $D/boot.out /data/local/tmp/thordsp.log $D/crash.log"
-rep_pkgs() { cat $REP_FILES 2>/dev/null | grep -oE '(com|org|net|io|dev|app|me|tv|jp|de|uk|ru|cn|xyz|info|rip|air|br|eu|fr|kr|it|co|games|vn|in)\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*' | grep -vE '^(com\.android|com\.google\.android|android|com\.odin|com\.ayn|dev\.claude|com\.qualcomm|com\.qti|org\.codeaurora|vendor|app\.wayfinder)\b' | sort -u | head -n 300; }
+rep_pkgs() { { rep_pkgs_known; rep_pkgs_other; } | sort -u | head -n 300; }
+rep_pkgs_other() {  # installed apps whose name starts with none of the usual words (random package names)
+  pm list packages -3 | sed 's/^package://' | grep -vE "^($REP_TLD)\." > $D/rep.pk$$; [ -s $D/rep.pk$$ ] && cat $REP_FILES 2>/dev/null | grep -oF -f $D/rep.pk$$ | sort -u; rm -f $D/rep.pk$$; }
+REP_TLD='com|org|net|io|dev|app|me|tv|jp|de|uk|ru|cn|xyz|info|rip|air|br|eu|fr|kr|it|co|games|vn|in'
+rep_pkgs_known() { cat $REP_FILES 2>/dev/null | grep -oE "($REP_TLD)\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*" | grep -vE '^(com\.android|com\.google\.android|android|com\.odin|com\.ayn|dev\.claude|com\.qualcomm|com\.qti|org\.codeaurora|vendor|app\.wayfinder)\b'; }
 rep_scrub() {  # $1 labels file; stdin -> stdout
-  awk -v LF="$1" -v SER="$(getprop ro.serialno)" '
-    BEGIN { while ((getline l < LF) > 0) { split(l, x, "\t"); if (x[1] == "L" && length(x[3]) > 2) { nl++; lab[nl] = x[3]; pk[x[2]] = 1 }
+  awk -v LF="$1" -v T="$REP_TLD" -v SER="$(getprop ro.serialno)" '
+    BEGIN { TLD = "^(" T ")[.]"; while ((getline l < LF) > 0) { split(l, x, "\t"); if (x[1] != "L") continue
+                if (length(x[3]) > 2 && x[3] != x[2]) { nl++; lab[nl] = x[3] }
+                if (x[2] ~ /[.]/ && x[2] !~ TLD) { for (i = ++np; i > 1 && length(pk[i-1]) < length(x[2]); i--) pk[i] = pk[i-1]; pk[i] = x[2] }   # longest first
               } ; for (i = 1; i <= nl; i++) { a = lab[i]; gsub(/[^A-Za-z0-9]/, "", a); lab2[i] = a } }
     function rep(s, a, b,   o, i) { while ((i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }   # goes forward: a name inside its own replacement ("App") looped forever
     function app(p) { if (!(p in id)) id[p] = ++n; return "app" id[p] }
     { line = $0
       if (SER != "") line = rep(line, SER, "[serial]")
+      for (i = 1; i <= np; i++) line = rep(line, pk[i], app(pk[i]))
       for (i = 1; i <= nl; i++) { line = rep(line, lab[i], "App" i); if (length(lab2[i]) > 3) line = rep(line, lab2[i], "App" i) }
       out = ""
       while (match(line, /(com|org|net|io|dev|app|me|tv|jp|de|uk|ru|cn|xyz|info|rip|air|br|eu|fr|kr|it|co|games|vn|in)\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*(#[^ ,:;)]*)?/)) {
@@ -375,7 +383,7 @@ rep_make() {
   load; R=/data/local/tmp/ttreport; rm -rf $R $R.zip; mkdir -p $R; cat > $R.in
   sc() { rep_scrub $R.in; }
   tail -n 3000 $D/gov.log 2>/dev/null | sc > $R/gov.log; tail -n 1500 $LOG 2>/dev/null | sc > $R/tuner.log
-  tail -n 600 $D/gov.out 2>/dev/null | grep -vxE 'Terminated ?|Killed ?' | sc > $R/gov.out
+  grep -vxE 'Terminated ?|Killed ?' $D/gov.out 2>/dev/null | tail -n 600 | sc > $R/gov.out
   for x in boot.out crash.log; do [ -f $D/$x ] && tail -n 400 $D/$x | sc > $R/$x; done
   tail -n 300 /data/local/tmp/thordsp.log 2>/dev/null | sc > $R/thordsp.log
   cp $CFG $R/config.prop 2>/dev/null; cp $FP $R/frosty_prefs.txt 2>/dev/null
@@ -436,7 +444,9 @@ dexopt_todo() {  # user apps compiled below mode $1 (default dexopt_mode)
   while read p s; do
     case "$user" in *" $p "*) ;; *) continue;; esac
     [ $(rank $s) -lt $want ] || continue
-    listed $p dexopt_exclude || echo $p
+    listed $p dexopt_exclude && continue
+    [ -z "$1" ] && [ -f $D/dexopt.skip ] && grep -qxF "$p $dexopt_mode $(pm path $p | head -n 1)" $D/dexopt.skip && continue   # this version can't be compiled; an update has a new path
+    echo $p
   done
 }
 job_dexopt() {  # $1=sched: stop as soon as the Thor is used again
@@ -447,7 +457,8 @@ job_dexopt() {  # $1=sched: stop as soon as the Thor is used again
     if cmd package compile -m $dexopt_mode $p >/dev/null 2>&1; then n=$((n + 1)); tried="$tried $p"; else log "dexopt: $p failed"; fi
   done
   if [ $n -gt 0 ]; then left=" $(dexopt_todo | tr '\n' ' ') "   # Android says Success for apps it leaves uncompiled (debuggable ones): don't count them
-    for p in $tried; do case "$left" in *" $p "*) n=$((n - 1)); log "dexopt: $p can't be compiled (Android leaves it as it is)";; esac; done; fi
+    for p in $tried; do case "$left" in *" $p "*) n=$((n - 1)); log "dexopt: $p can't be compiled (Android leaves it as it is)"
+      { grep -v "^$p " $D/dexopt.skip 2>/dev/null; echo "$p $dexopt_mode $(pm path $p | head -n 1)"; } > $D/dexopt.skip.new; mv $D/dexopt.skip.new $D/dexopt.skip ;; esac; done; fi
   [ -z "$paused" ] && { state_set last_dexopt $(now); state_set app_seen $(stat -c %Y /data/app); }
   log "dexopt: $n apps compiled ($dexopt_mode)"
   [ $n -gt 0 ] && notify dexopt "Compiled $n app$([ $n -gt 1 ] && echo s) for speed ($dexopt_mode)$([ -n "$paused" ] && echo ', the rest when the Thor is idle again')."
@@ -461,7 +472,8 @@ apply_dexopt_install() {  # watcher only while needed: with no mask inotifyd for
   else pkill -f 'inotifyd .*onapp.sh'; fi
 }
 on_installed() {
-  load; [ "$dexopt_install" = 1 ] && [ ! -f $D/inst.busy ] || return 0   # full compiles: sched_loop, once idle
+  load; [ "$dexopt_install" = 1 ] || return 0   # full compiles: sched_loop, once idle
+  [ -f $D/inst.busy ] && [ $(( $(now) - $(stat -c %Y $D/inst.busy) )) -lt 1800 ] && return 0   # older: its process was killed (it stopped every later one until a restart)
   touch $D/inst.busy; sleep 20; job_install; rm -f $D/inst.busy   # 20 s lets the install (and update bursts) finish
 }
 job_install() {  # quick speed-profile pass right after install (hot code from the app's profile)
@@ -498,8 +510,8 @@ install_app() {  # keep the bundled control app installed + granted root
   [ -f $M/ThorTuner.apk ] || return 0
   h=$(md5sum $M/ThorTuner.apk | cut -c1-32)
   if [ "$(cat $D/apk.md5 2>/dev/null)" != "$h" ] || ! pm path $APP >/dev/null 2>&1; then
-    cp $M/ThorTuner.apk /data/local/tmp/tt.apk && pm install -r /data/local/tmp/tt.apk >/dev/null 2>&1 && echo $h > $D/apk.md5
-    rm -f /data/local/tmp/tt.apk; log "app installed"
+    cp $M/ThorTuner.apk /data/local/tmp/tt.apk && ia=$(pm install -r /data/local/tmp/tt.apk 2>&1) && echo $h > $D/apk.md5 && log "app installed" || log "app install failed: $(echo "$ia" | grep -m 1 -E 'Failure|Error:|Exception:' | cut -c1-160)"
+    rm -f /data/local/tmp/tt.apk
   fi
   if command -v magisk >/dev/null 2>&1; then uid=$(stat -c %u /data/data/$APP 2>/dev/null)
     [ -n "$uid" ] && magisk --sqlite "REPLACE INTO policies (uid,policy,until,logging,notification) VALUES($uid,2,0,0,0)" >/dev/null
@@ -513,7 +525,7 @@ json_status() {  # 2026-12-19: ~120 processes per call -> ~8 (mksh has no builti
   [ -f $SC ] && . $SC
   if [ $((st_up - ${sc_at:-0})) -ge 10 ] || [ $st_up -lt ${sc_at:-0} ]; then   # slow values: at most every 10 s (cmd_set clears the cache)
     sc_led=$(settings get system led_light_brightness_percent 2>/dev/null | awk '{printf "%d", $1*100+0.5}')   # Odin's slider can change it too
-    sc_perf=$(settings get system performance_mode); sc_q=$(tc qdisc show dev wlan0 | awk '/parent/{print $2; exit}')
+    sc_perf=$(settings get system performance_mode | tr -cd 0-9); sc_q=$(tc qdisc show dev wlan0 | awk '/parent/{print $2; exit}' | tr -cd a-z0-9_)   # plain characters only: this file is run as root, and any app with "modify system settings" can write the first one
     sc_free=$(( $(df -k /data | awk 'NR==2{print $4}') / 1048576 )); sc_at=$st_up
     echo "sc_at=$sc_at; sc_led='$sc_led'; sc_perf='$sc_perf'; sc_q='$sc_q'; sc_free='$sc_free'" > $SC.$$ && mv -f $SC.$$ $SC   # app and bottom screen read it at the same time: never half a file
   fi
@@ -584,6 +596,7 @@ theme_apply() {
     done; done
   echo "$t" > $D/theme; rm -f /data/adb/service.d/thor_oled_theme.sh; log "theme: $t"   # the module keeps it from now on
 }
+theme_now() { cat $D/theme 2>/dev/null || { [ -f /data/adb/service.d/thor_oled_theme.sh ] && echo oled; }; }   # empty: never set (it said OLED on a new install, so OLED couldn't be chosen)
 theme_check() {  # boot: the saved theme still active? (an OTA or overlay reset drops it) else apply again
   t=$(cat $D/theme 2>/dev/null); [ -n "$t" ] && [ "$t" != material ] || return 0
   want=$(theme_pal "$t" | tr ' ' '\n' | sed -n 's/^accent1://p' | cut -d, -f8)
@@ -591,7 +604,7 @@ theme_check() {  # boot: the saved theme still active? (an OTA or overlay reset 
 }
 # ---------- system settings page (v5.0)
 sys_get() {  # three lists, one awk: a process start costs ~20 ms here (16 single reads took 0.7-0.8 s)
-  { settings list global | sed 's/^/g:/'; settings list system | sed 's/^/s:/'; settings list secure | sed 's/^/c:/'; } | awk -v th="$(cat $D/theme 2>/dev/null || echo oled)" '
+  { settings list global | sed 's/^/g:/'; settings list system | sed 's/^/s:/'; settings list secure | sed 's/^/c:/'; } | awk -v th="$(t=$(theme_now); echo "${t:-material}")" '
     { i = index($0, "="); if (i) v[substr($0, 1, i - 1)] = substr($0, i + 1) }
     function p(n, k, d) { x = v[k]; if (x !~ /^[0-9.]+$/) x = d; printf "\"%s\":\"%s\",", n, x }
     END { printf "{"; p("anim", "g:window_animation_scale", 1); p("timeout", "s:screen_off_timeout", 60000); p("font", "s:font_scale", "1.0"); p("battpct", "s:status_bar_show_battery_percent", 0)
@@ -777,7 +790,7 @@ case "$1" in
   glog) tail -n 60 $D/gov.log 2>/dev/null ;;
   rlog) tail -n 60 $RB/dropcache_log.txt 2>/dev/null ;;
   learned) grep -E '@[0-9]+=|\.(bound|oku)=' $D/gov_learn.prop 2>/dev/null ;;  # per-game caps/floors, CPU-GPU bound, held load
-  theme) if [ -z "$2" ]; then cat $D/theme 2>/dev/null || echo oled; elif theme_apply "$2"; then echo ok; else echo "unknown theme"; fi ;;
+  theme) if [ -z "$2" ]; then theme_now; elif theme_apply "$2"; then echo ok; else echo "unknown theme"; fi ;;
   sys) case $2 in get) sys_get ;; set) sys_set "$3" "$4" ;; *) echo "bad args" ;; esac ;;
   gallery) pm grant dev.claude.thortuner android.permission.READ_EXTERNAL_STORAGE 2>/dev/null
     for f in /sdcard/Pictures/Screenshots/ThorTuner_*.png /sdcard/Pictures/Screenshots/*/ThorTuner_*.png /sdcard/Movies/ThorTuner_*.mp4; do [ -f "$f" ] && stat -c '%Y %s %n' "$f"; done | sort -rn ;;

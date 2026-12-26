@@ -1,4 +1,5 @@
 # The README's artwork: real captures (docs/screenshots) in the app's own look. Needs Chrome, ffmpeg and Pillow.
+# ONLY=name,name before it makes just those pictures.
 # python docs/design/make.py <work folder> [recordings folder with h1.mp4 h2.mp4 views.mp4 for the two GIFs]
 import os, subprocess, sys
 from PIL import Image, ImageDraw
@@ -17,7 +18,9 @@ CSS = """@font-face{font-family:Inter;src:url(%s);font-weight:100 900}
 .pri{background:linear-gradient(180deg,#fff,#d9d9de);color:#0b0b0d;box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(0,0,0,.12)}.pri span{color:#4b4b52}.sec{background:linear-gradient(180deg,#2b2b30,#17171a);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.09)}.sec span{color:#a1a1aa}
 """ % url("tuner-app/assets/InterVariable.woff2")
 
+ONLY = [x for x in os.environ.get("ONLY", "").split(",") if x]
 def shot(name, html, w, h, out=None): # rendered at 2x with a clear background, trimmed to its content
+    if ONLY and name not in ONLY: return
     f = f"{TMP}/{name}.html"; o = f"{TMP}/{name}.png"
     open(f, "w", encoding="utf8").write(f"<!doctype html><meta charset=utf8><style>{CSS}</style><body>{html}")
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={TMP}/chrome", "--force-device-scale-factor=2", "--hide-scrollbars", "--default-background-color=00000000", f"--window-size={w},{h}", "--virtual-time-budget=4000", f"--screenshot={o}", "file:///" + f], capture_output=True)
@@ -36,6 +39,17 @@ shot("guide", grid(3, [("manager-guide.png", "Written", "Steam guides, StrategyW
 shot("stats", '<div class="stage" style="padding:20px"><div class="stats">' + "".join(f"<div class=st><b>{a}</b><i>{b}</i><p>{c}</p></div>" for a, b, c in [
     ("12 °C", "cooler in games", "Warframe, Auto against AYN's max clocks"), ("8x", "less drain asleep", "35 mA with the lid closed, game still open"),
     ("3-5x", "fewer hitches", "with busy background apps, over two runs"), ("2.9 GB", "free for the GPU", "Dolphin with RAM boost, 136 MB without")]) + "</div></div>", 1000, 400, "stats.png")
+# 6.2.1 release page: banner, four fixes, the narrow Home page before and after
+IC = lambda d: f'<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#6bd6a0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 9px rgba(107,214,160,.55))">{d}</svg>'
+shot("r621", f'''<div class="stage" style="height:372px"><div style="position:absolute;left:36px;top:78px;width:400px"><span style="display:inline-block;padding:6px 13px;border-radius:99px;font-size:13.5px;font-weight:680;color:#6bd6a0;background:rgba(107,214,160,.12);box-shadow:inset 0 0 0 1px rgba(107,214,160,.3)">Thor Tuner 6.2.1</span>
+<b style="display:block;margin-top:18px;font-size:45px;line-height:1.04;font-weight:770;letter-spacing:-.04em">Checked from<br>end to end.</b><p style="margin-top:14px;font-size:17px;line-height:1.45;color:#a1a1aa">Fixes for gyro aim, the Apps page,<br>security and the app's layout.</p></div>
+<div class="scr" style="position:absolute;left:452px;top:38px;width:430px;height:242px"><img src="{url("docs/screenshots/app-home.png")}"></div><div class="scr" style="position:absolute;left:712px;top:132px;width:244px;height:212px"><img src="{url("docs/screenshots/manager-monitor-2.png")}"></div></div>''', 1000, 400, "release-6.2.1.png")
+shot("f621", '<div class="stage" style="padding:20px"><div class="stats">' + "".join(f'<div class=st>{IC(d)}<i style="font-size:18px;margin-top:12px">{t}</i><p style="font-size:13px">{x}</p></div>' for d, t, x in [
+    ('<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5"/>', "Gyro aim", "It never started. Now it does."),
+    ('<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>', "All your apps", "The Apps page no longer goes blank after 100."),
+    ('<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6zM8.8 12l2.3 2.3 4.2-4.4"/>', "Safer", "A way for other apps to run commands as root is closed."),
+    ('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.4v.1"/>', "Honest pages", "A page that can't load says so, with Try again.")]) + "</div></div>", 1000, 400, "release-6.2.1-fixes.png")
+shot("n621", grid(2, [("app-narrow-before.png", "Before", "Home in a narrow window, 6.2.0"), ("app-narrow-after.png", "After", "The same window, 6.2.1")]), 1000, 640, "release-6.2.1-layout.png")
 DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg>'
 shot("b1", f'<div class="btn pri">{DL}<div><b>Download the app</b><span>Stock Thor, no root. One APK.</span></div></div>', 420, 120, "btn-apk.png")
 shot("b2", f'<div class="btn sec">{DL}<div><b>Magisk module</b><span>For Thors that already use Magisk.</span></div></div>', 420, 120, "btn-magisk.png")

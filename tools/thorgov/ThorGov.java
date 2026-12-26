@@ -100,7 +100,7 @@ public class ThorGov {
         if (quiet || testing) return;
         File f = new File(D + "/gov.log");
         if (f.length() > 262144) f.renameTo(new File(D + "/gov.log.1"));
-        try (FileWriter w = new FileWriter(f, true)) { w.write(String.format("%tF %<tT %s%n", new Date(), s)); } catch (Exception e) {}
+        try (FileWriter w = new FileWriter(f, true)) { w.write(String.format(Locale.US, "%tF %<tT %s%n", new Date(), s)); } catch (Exception e) {}
     }
 
     // ---------------- config (module defaults + user overrides), reloaded when either file changes
@@ -418,8 +418,8 @@ public class ThorGov {
     static String keyOf(String pkg) { String f = fgRun(pkg); return baseKeyLive(pkg) + ("off".equals(f) ? "" : "#fg" + f); } // frame generation: its own learned clocks (generated frames need GPU headroom)
     // frame generation the running game actually started with (the Zygisk loader reads the setting only at launch): pkg -> "pid:2|3|4|off".
     // The key must not follow the setting mid-game: a new key ended the session ("game changed") and dropped the pause.
-    static final Map<String, String> fgAt = new HashMap<>(); // pkg -> "pid:mode:1" (final) / "pid:mode:0" (layer not seen yet: the setting it launched with)
-    static final Map<String, Long> fgSeen = new HashMap<>(); static long fgFinalAt;
+    static final Map<String, String> fgAt = Collections.synchronizedMap(new HashMap<>()); // (this and the ones below: used by the loop, the UI and helper threads) pkg -> "pid:mode:1" (final) / "pid:mode:0" (layer not seen yet: the setting it launched with)
+    static final Map<String, Long> fgSeen = Collections.synchronizedMap(new HashMap<>()); static long fgFinalAt;
     static String fgRun(String pkg) { String v = fgAt.get(pkg); return v != null ? v.split(":")[1] : user.getProperty(pkg + ".fg", "off"); }
     static void fgNote(String pkg) { // the loader writes <cache>/lsfg.log at each launch: its "Multiplier: N" is what runs (crash guard / no Zygisk = no layer = off)
         String pid = sh("pidof " + pkg).trim().split("\\s+")[0], was = fgAt.get(pkg); if (pid.isEmpty() || was != null && was.startsWith(pid + ":") && was.endsWith(":1")) return;
@@ -1244,7 +1244,7 @@ public class ThorGov {
             boolean act = ctx != null && scrOn && !standby && sbWins.isEmpty() && (sPkg != null || lookPkg != null) && i > 0 && !hdrBroken && heatDim >= 1 && temp < tempLimit() - 8;
             if (hdrView != null && hdrUi != null) hdrUi.post(() -> hdrWindow(false)); // a v1 mask window never stays (live update from v5.5)
             if (i > 0 && act != hdrActWas) { hdrActWas = act; log("hdr " + on + (act ? ": on" : ": waiting (" + (!scrOn ? "screen off" : standby || !sbWins.isEmpty() ? "standby" : sPkg == null && lookPkg == null ? "no game" : heatDim < 1 || temp >= tempLimit() - 8 ? "hot " + temp + "C" : hdrBroken ? "broken" : "?") + ")")); } else if (i <= 0) hdrActWas = false;
-            if (!act && hdrT <= 0) { if (hdrP != 0 || hdrS != 0 || hdrG != 1) { hdrP = 0; hdrS = 0; hdrG = 1; colourApply(); } if (hdrRho != 1) { hdrRho = 1; hdrRhoWant = 1; dimPanel(0, BL0); } hdrR = 1; hdrHl = 0; rhoE = 1; pE = 0; gE = 1; sE = 0; hlE = 0; v0E = 0.12; Thread.sleep(300); continue; }
+            if (!act && hdrT <= 0) { if (hdrP != 0 || hdrS != 0 || hdrG != 1) { hdrP = 0; hdrS = 0; hdrG = 1; colourApply(); } if (hdrRho != 1) { hdrRho = 1; hdrRhoWant = 1; dimPanel(0, BL0); } hdrR = 1; hdrHl = 0; rhoE = 1; pE = 0; gE = 1; sE = 0; hlE = 0; v0E = 0.12; Thread.sleep(i > 0 ? 300 : 1000); continue; } // off: one look a second is enough
             long t0 = System.currentTimeMillis();
             hdrT = act ? Math.min(1, hdrT + 0.06) : Math.max(0, hdrT - 0.15); // ~2 s in, ~0.8 s out
             int[] px = act ? capture(0) : null;
@@ -1443,7 +1443,7 @@ public class ThorGov {
     static boolean zygiskOn() { if (zyg == null) zyg = sh("getprop ro.dalvik.vm.native.bridge").contains("zygisk"); return zyg; }
     static final String[] FG_DLL = {D + "/Lossless.dll", "/data/media/0/Download/Lossless.dll", "/data/media/0/Lossless.dll"}; // same list as tools/thorfg/thorfg.cpp
     static String fgDll() { for (String f : FG_DLL) if (new File(f).length() > 1 << 20) return f; return null; }
-    static final Map<String, String> launchedCfg = new HashMap<>(); // what the running game started with
+    static final Map<String, String> launchedCfg = Collections.synchronizedMap(new HashMap<>()); // what the running game started with
     static void userCfg(String pkg, String key, String val) {
         user.setProperty(pkg + "." + key, val); save(user, D + "/gov_user.prop"); changedAt = System.currentTimeMillis();
         overlay(pkg); log(pkg + " game settings " + cfgStr(pkg)); osd(appName(pkg) + ": " + val + "p, restart the game to apply");
@@ -1486,7 +1486,8 @@ public class ThorGov {
     }
     static void emuHz(String pkg) {
         if (pkg == null || !pkg.startsWith("org.ppsspp") || !sh("pidof " + pkg).trim().isEmpty()) return;
-        String ini = ppssppIni(pkg), cur = sh("grep -m1 -o '^AndroidFramerateMode = [0-9]' '" + ini + "'").trim(); if (cur.isEmpty()) return;
+        String ini = ppssppIni(pkg); if (ini.indexOf('\'') >= 0) return; // the folder comes from the app's own file
+        String cur = sh("grep -m1 -o '^AndroidFramerateMode = [0-9]' '" + ini + "'").trim(); if (cur.isEmpty()) return;
         boolean need = !"off".equals(user.getProperty(pkg + ".fg", "off")) && num(hzPref(fgKey(pkg)), 120) > 60, ours = learn.containsKey(pkg + ".emuhz");
         String want = need ? "0" : ours ? "1" : null; if (want == null || cur.endsWith(want)) { if (!need && ours) { learn.remove(pkg + ".emuhz"); save(learn, D + "/gov_learn.prop"); } return; }
         sh("sed -i 's/^AndroidFramerateMode = [0-9]/AndroidFramerateMode = " + want + "/' '" + ini + "'");
@@ -1540,7 +1541,7 @@ public class ThorGov {
     }
     static boolean putSys(String k, String v) {
         try { setting("PUT_system", k, v); return true; }
-        catch (Throwable e) { setCall = null; sh("settings put system " + k + " " + v); return true; }
+        catch (Throwable e) { setCall = null; sh("settings put system " + k + " " + (v.matches("[\\w.,:#+-]+") ? v : "'" + v.replace("'", "'\\''") + "'")); return true; }
     }
     static String getGlob(String k) {
         try { String v = setting("GET_global", k, null); return v == null ? "" : v; }
@@ -1601,7 +1602,7 @@ public class ThorGov {
         wifiLow(true);
         if (emuAudT == null) { emuAudT = new Thread(ThorGov::emuAudioLoop, "audWatch"); emuAudT.setDaemon(true); emuAudT.start(); } // every game: sound running dry = lag (v5.6)
         if (EMU.matcher(pkg).find()) {
-            if (learn.getProperty(pkg + ".emuaud") == null) { int n = 0; for (Object k : new ArrayList<>(learn.keySet())) { String ks = (String) k; if (ks.startsWith(pkg) && (ks.contains("@") || ks.contains(".jmp.") || ks.endsWith(".oku"))) { learn.remove(ks); n++; } } // clocks it learned by fps alone were too low (melonDS prime 595 MHz): start over
+            if (learn.getProperty(pkg + ".emuaud") == null) { int n = 0; for (Object k : new ArrayList<>(learn.keySet())) { String ks = (String) k; if (ks.startsWith(pkg) && ks.length() > pkg.length() && "@#.".indexOf(ks.charAt(pkg.length())) >= 0 && (ks.contains("@") || ks.contains(".jmp.") || ks.endsWith(".oku"))) { learn.remove(ks); n++; } } // clocks it learned by fps alone were too low (melonDS prime 595 MHz): start over
                 learn.setProperty(pkg + ".emuaud", "1"); save(learn, D + "/gov_learn.prop"); log(pkg + ": emulator clocks relearned with its sound as the lag signal (" + n + " old values cleared)"); } }
         recBegin(pkg); fgNote(pkg); fgFinalAt = 0; sPkg = pkg; sKey = pkg.equals(vis[0]) ? keyOf(pkg) : pkg; sTitle = sKey.equals(pkg) ? null : gameTitle(pkg); sLayer = layer; sStart = System.currentTimeMillis();
         fpsHist.clear(); good = noGain = upTicks = 0; lastLowered = null; lastRaisedAt = holdUntil = raiseHold = soloUntil = 0; raised.clear(); lowAlso.clear(); hitchAt.clear(); jankStreak = 0; ddrLvl = 0; ddrUp = false; ddrBlock = 0; lightFails = 0; prevJank = 0;
@@ -1850,7 +1851,7 @@ public class ThorGov {
     static volatile long changedAt; // last clock, core or setting change: Thor Manager's red/green dot
     static String capOsd() { StringBuilder b = new StringBuilder(); for (Dom d : doms) b.append(b.length() > 0 ? ", " : "").append(label(d).replace(" CPU", "")).append(' ').append(d.mhz()).append(d.parkEff() > 0 ? " (" + d.parkEff() + " off)" : ""); return b + " MHz"; }
     static String label(Dom d) { return d.gpu ? "GPU" : d.name.equals("cpu0") ? "little CPU" : d.name.equals("cpu3") ? "mid CPU" : "big CPU"; }
-    static final Map<String, String> names = new HashMap<>();
+    static final Map<String, String> names = new java.util.concurrent.ConcurrentHashMap<>();
     // what the user sees in messages: the running game's own name ("Megabonk"), never the launcher/emulator that hosts it ("DroidDeck")
     static String sTitle;
     static String nameOf(String pkg) {
@@ -1861,13 +1862,14 @@ public class ThorGov {
     }
     static String appName(String pkg) {
         if (pkg == null) return "";
-        return names.computeIfAbsent(pkg, k -> {
-            try {
-                Object pm = ctx.getClass().getMethod("getPackageManager").invoke(ctx);
-                Object ai = pm.getClass().getMethod("getApplicationInfo", String.class, int.class).invoke(pm, k, 0);
-                return String.valueOf(pm.getClass().getMethod("getApplicationLabel", Class.forName("android.content.pm.ApplicationInfo")).invoke(pm, ai));
-            } catch (Throwable t) { return k.substring(k.lastIndexOf('.') + 1); }
-        });
+        String was = names.get(pkg), n = pkg.substring(pkg.lastIndexOf('.') + 1); if (was != null) return was;
+        if (ctx == null) return n; // too early to ask: not remembered, or the short name would stay
+        try {
+            Object pm = ctx.getClass().getMethod("getPackageManager").invoke(ctx);
+            Object ai = pm.getClass().getMethod("getApplicationInfo", String.class, int.class).invoke(pm, pkg, 0);
+            n = String.valueOf(pm.getClass().getMethod("getApplicationLabel", Class.forName("android.content.pm.ApplicationInfo")).invoke(pm, ai));
+        } catch (Throwable t) { }
+        names.put(pkg, n); return n;
     }
     static long testMs; static long[] testFrames; // self-test: simulated clock and frames
     static volatile long stillAt; // last time the picture was still (see window)
@@ -2720,7 +2722,7 @@ public class ThorGov {
     // Shared by the stick LEDs and HDR: a frame younger than maxAge ms is reused.
     static final int CW = MW * 2, CH = MH * 2; static int[] capPx; static long capAt;
     static final int SW = 32, SH = 18; static Object capArgsS;
-    static int capUid = -1, capBlack; static String capBad; static final Map<String, Integer> uids = new HashMap<>();
+    static int capUid = -1, capBlack; static String capBad; static final Map<String, Integer> uids = Collections.synchronizedMap(new HashMap<>());
     static int appUid(String pkg) {
         Integer v = uids.get(pkg); if (v != null) return v; int u = -1;
         try { Object pm = ctx.getClass().getMethod("getPackageManager").invoke(ctx); Object ai = pm.getClass().getMethod("getApplicationInfo", String.class, int.class).invoke(pm, pkg, 0); u = ai.getClass().getField("uid").getInt(ai); } catch (Throwable t) { }
@@ -2955,7 +2957,7 @@ public class ThorGov {
             case "ledbri": if (v == null || reqTdpLog++ % 8 == 0) note(n + "stick brightness " + (v == null ? "as the app sets it" : v + "%") + sv); break;
             case "perf": if ("system".equals(v)) note(n + "AYN's own clocks (Odin High)" + sv); else { changedAt = System.currentTimeMillis(); } break;
             case "cpu": case "gpu": changedAt = System.currentTimeMillis(); markDirty(); log(pkg + " " + k + "=" + (v == null ? "auto" : v));
-                if (!"system".equals(user.getProperty(pkg + ".perf"))) note(n + k.toUpperCase() + " " + (v == null || "off".equals(v) ? (EMU.matcher(pkg).find() ? "Auto: lowest clocks that keep the emulator at full speed" : "Auto: lowest clocks that stay smooth") : "cool".equals(v) ? "Cool: capped at 65%" : "Max: full speed") + sv); break;
+                if (!"system".equals(user.getProperty(pkg + ".perf"))) note(n + k.toUpperCase(Locale.ROOT) + " " + (v == null || "off".equals(v) ? (EMU.matcher(pkg).find() ? "Auto: lowest clocks that keep the emulator at full speed" : "Auto: lowest clocks that stay smooth") : "cool".equals(v) ? "Cool: capped at 65%" : "Max: full speed") + sv); break;
             case "fg": case "fgq": case "fge": { String f = gget(pkg, "fg", "off"), bk = baseKey(pkg), hz = "";
                 if ("fge".equals(k) || "fg".equals(k)) { new File("/data/data/" + pkg + "/cache/zerofg_failed").delete(); new File("/data/data/" + pkg + "/cache/angle_failed").delete(); } // a new choice = try again
                 if ("fg".equals(k)) { // the screen follows: game fps x multiplier. Off = Hz back to Auto
@@ -3158,7 +3160,7 @@ public class ThorGov {
         catch (ReflectiveOperationException | LinkageError | ClassCastException e) { }
     }
     static String clockText(Date d) { clockSync(); return new java.text.SimpleDateFormat(clk24 ? "HH:mm" : "h:mm").format(d); }
-    static String stamp(String pkg) { return (pkg == null ? "Thor" : appName(pkg).replaceAll("[^A-Za-z0-9]+", "")) + "_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date()); }
+    static String stamp(String pkg) { return (pkg == null ? "Thor" : appName(pkg).replaceAll("[^A-Za-z0-9]+", "")) + "_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()); }
     static volatile String lastSaved;
     static void flash() { ui.post(() -> { try {
         Object[] dw = displayWin(0); WindowManager wm = (WindowManager) dw[1]; View v = new View((android.content.Context) dw[0]); v.setBackgroundColor(0x88FFFFFF);
@@ -3452,11 +3454,11 @@ public class ThorGov {
 
     // the two ring parts as one MP4: video samples copied as they are (no re-encode), the second part's timestamps moved after the first. Returns length in us, -1 on failure
     static long joinClips(String[] srcs, String dst) {
-        android.media.MediaMuxer mx = null; long off = 0, last = 0; int track = -1;
+        android.media.MediaMuxer mx = null; android.media.MediaExtractor ex = null; long off = 0, last = 0; int track = -1;
         try {
             mx = new android.media.MediaMuxer(dst, 0); java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 << 20); android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
             for (String s0 : srcs) {
-                android.media.MediaExtractor ex = new android.media.MediaExtractor(); ex.setDataSource(s0); int t = -1;
+                ex = new android.media.MediaExtractor(); ex.setDataSource(s0); int t = -1;
                 for (int i = 0; i < ex.getTrackCount(); i++) if (String.valueOf(ex.getTrackFormat(i).getString("mime")).startsWith("video/")) t = i;
                 if (t < 0) { ex.release(); continue; }
                 ex.selectTrack(t); if (track < 0) { track = mx.addTrack(ex.getTrackFormat(t)); mx.start(); }
@@ -3466,16 +3468,17 @@ public class ThorGov {
                 off = last + 16667; ex.release();
             }
             mx.stop(); mx.release(); return track >= 0 ? last : -1;
-        } catch (Throwable e) { log("clip join: " + e); try { if (mx != null) mx.release(); } catch (Throwable t) { } new File(dst).delete(); return -1; }
+        } catch (Throwable e) { log("clip join: " + e); try { if (ex != null) ex.release(); } catch (Throwable t) { } try { if (mx != null) mx.release(); } catch (Throwable t) { } new File(dst).delete(); return -1; }
     }
     // ---- per-game gallery for Thor Manager (files named ThorTuner_<Game>_<time> by screenshot() and the clip saver)
     static volatile List<String> galFiles = new ArrayList<>(); static volatile String galFor, galView, galBigFor; static volatile long galAt, galDelArm; static volatile android.graphics.Bitmap galBig;
     static final Map<String, android.graphics.Bitmap> galThumbs = new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean galName(String n) { return n.matches("[A-Za-z0-9 ._()-]+\\.(png|mp4)"); } // these names go into root shell commands and any app can put a file in these folders: nothing a shell reads as a command
     static void galScan(String pkg) {
         String pre = "ThorTuner_" + appName(pkg).replaceAll("[^A-Za-z0-9]+", "") + "_"; List<File> fs = new ArrayList<>();
-        for (String d : new String[]{"/sdcard/Pictures/Screenshots", "/sdcard/Movies"}) { File[] l = new File(d).listFiles(); if (l != null) for (File f : l) { String n = f.getName(); if (n.startsWith(pre) && (n.endsWith(".png") || n.endsWith(".mp4"))) fs.add(f); } }
+        for (String d : new String[]{"/sdcard/Pictures/Screenshots", "/sdcard/Movies"}) { File[] l = new File(d).listFiles(); if (l != null) for (File f : l) { String n = f.getName(); if (n.startsWith(pre) && galName(n)) fs.add(f); } }
         File[] gl = new File(shotDir(pkg)).listFiles(); // v5.7: this game's own folder
-        if (gl != null) for (File f : gl) { String n = f.getName(); if (n.startsWith("ThorTuner_") && n.endsWith(".png")) fs.add(f); }
+        if (gl != null) for (File f : gl) { String n = f.getName(); if (n.startsWith("ThorTuner_") && n.endsWith(".png") && galName(n)) fs.add(f); }
         fs.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         List<String> out = new ArrayList<>(); for (File f : fs) out.add(f.getPath()); galFiles = out;
         for (int i = 0; i < Math.min(8, out.size()); i++) { String f = out.get(i); if (!galThumbs.containsKey(f)) { android.graphics.Bitmap b = thumbOf(f, 8); if (b != null) galThumbs.put(f, b); } }
@@ -3696,6 +3699,11 @@ public class ThorGov {
     }
     static void padStart() { if (padReading) return; padReading = true; new Thread(ThorGov::padLoop, "pad-in").start(); }
     static Object gyroL, sensMgr; static volatile Handler gyroH; static volatile float gyroSens; static volatile boolean gyroL2; static boolean gyroLast;
+    // Android keeps sensor listeners in a map: a proxy must answer hashCode/equals itself (without it registering threw, gyro aim never started)
+    static Object sensorListener(Class<?> li, java.util.function.Consumer<float[]> on) {
+        return java.lang.reflect.Proxy.newProxyInstance(li.getClassLoader(), new Class<?>[]{li}, (px, mth, args) -> {
+            switch (mth.getName()) { case "onSensorChanged": on.accept((float[]) args[0].getClass().getField("values").get(args[0])); return null;
+                case "hashCode": return System.identityHashCode(px); case "equals": return px == args[0]; case "toString": return "ThorSensor"; default: return null; } }); }
     static void gyroSync() {
         String g = sPkg == null || paused || standby ? "off" : gget(sPkg, "gyro", "off"); gyroSens = g.equals("low") ? 0.35f : g.equals("med") ? 0.6f : g.equals("high") ? 0.9f : 0;
         gyroL2 = sPkg != null && "1".equals(gget(sPkg, "gyrol2", "0"));
@@ -3707,9 +3715,7 @@ public class ThorGov {
                 sensMgr = ctx.getClass().getMethod("getSystemService", String.class).invoke(ctx, "sensor");
                 Object sen = sensMgr.getClass().getMethod("getDefaultSensor", int.class).invoke(sensMgr, 4); // gyroscope
                 Class<?> li = Class.forName("android.hardware.SensorEventListener");
-                Object l = java.lang.reflect.Proxy.newProxyInstance(li.getClassLoader(), new Class<?>[]{li}, (px, mth, args) -> {
-                    if (mth.getName().equals("onSensorChanged")) gyroEvent((float[]) args[0].getClass().getField("values").get(args[0]));
-                    return null; });
+                Object l = sensorListener(li, ThorGov::gyroEvent);
                 sensMgr.getClass().getMethod("registerListener", li, Class.forName("android.hardware.Sensor"), int.class, Class.forName("android.os.Handler")).invoke(sensMgr, l, sen, 1, gyroH);
                 gyroL = l; log("gyro aim on (" + g + (gyroL2 ? ", while L2 held" : "") + ")");
             } else if (!want && gyroL != null) {
@@ -4187,7 +4193,7 @@ public class ThorGov {
     // (mode 0 "Xbox style" = PS5/Xbox positions: bottom confirms; 1 "Standard" = as printed, Nintendo; 2 = buttons off)
     static final String[] NINTENDO = {"eden", "yuzu", "sudachi", "citron", "skyline", "strato", "melonds", "drastic", "azahar", "citra", "lime3ds",
         "dolphin", "cemu", "mupen64", "m64plus", "recompa", "bananative", "nxnative", "wiids", "mgba", "myboy", "pizzaboy", "snes9x", "nostalgia"};
-    static boolean nintendo(String p) { if (p == null) return false; String l = p.toLowerCase(); for (String n : NINTENDO) if (l.contains(n)) return true; return false; }
+    static boolean nintendo(String p) { if (p == null) return false; String l = p.toLowerCase(Locale.ROOT); for (String n : NINTENDO) if (l.contains(n)) return true; return false; }
     static int padSet = -1, padOff; // the mode this daemon last wrote, -1 = the user's own
     static int padMode() { return (int) num(getSys("temp_abxy_layout_mode"), 1); }
     static String getSys(String k) { // Settings provider over binder, like putSys (the settings command forks sh + cmd)
@@ -4271,11 +4277,9 @@ public class ThorGov {
                 if (motH == null) { Thread lt = new Thread(() -> { Looper.prepare(); motH = new Handler(Looper.myLooper()); Looper.loop(); }, "motion"); lt.setDaemon(true); lt.start(); for (int i = 0; i < 20 && motH == null; i++) Thread.sleep(10); }
                 Object sen = sm.getClass().getMethod("getDefaultSensor", int.class).invoke(sm, 1); if (sen == null) return; // accelerometer
                 Class<?> li = Class.forName("android.hardware.SensorEventListener");
-                Object l = java.lang.reflect.Proxy.newProxyInstance(li.getClassLoader(), new Class<?>[]{li}, (px, mth, args) -> {
-                    if (mth.getName().equals("onSensorChanged")) { float[] v = (float[]) args[0].getClass().getField("values").get(args[0]); double m = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                Object l = sensorListener(li, v -> { double m = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
                         if (motMean < 0) motMean = m; double d = Math.abs(m - motMean); motMean += (m - motMean) * 0.1;
-                        if (d > Math.max(0.06, motNoise * 4)) lastMotion = System.currentTimeMillis(); else motNoise += (d - motNoise) * 0.01; return null; }
-                    switch (mth.getName()) { case "hashCode": return System.identityHashCode(px); case "equals": return px == args[0]; case "toString": return "ThorMotion"; default: return null; } }); // the sensor service keeps listeners in a map
+                        if (d > Math.max(0.06, motNoise * 4)) lastMotion = System.currentTimeMillis(); else motNoise += (d - motNoise) * 0.01; });
                 sm.getClass().getMethod("registerListener", li, Class.forName("android.hardware.Sensor"), int.class, Class.forName("android.os.Handler")).invoke(sm, l, sen, 3, motH); motL = l;
             } else { sm.getClass().getMethod("unregisterListener", Class.forName("android.hardware.SensorEventListener")).invoke(sm, motL); motL = null; motMean = -1; }
         } catch (Throwable t) { log("motion: " + (t instanceof InvocationTargetException ? t.getCause() : t) + " (held-in-hand check off)"); motL = null; motFail = true; }
@@ -4375,7 +4379,8 @@ public class ThorGov {
             if (app != null) { Object pm = ctx.getClass().getMethod("getPackageManager").invoke(ctx); // the system context's own resources can't load drawables here: read the icon from the app's resources
                 Object ai = pm.getClass().getMethod("getApplicationInfo", String.class, int.class).invoke(pm, app, 0), res = pm.getClass().getMethod("getResourcesForApplication", String.class).invoke(pm, app);
                 int id = ai.getClass().getField("icon").getInt(ai);
-                if (id != 0) icon = res.getClass().getMethod("getDrawableForDensity", int.class, int.class, Class.forName("android.content.res.Resources$Theme")).invoke(res, id, 480, null); }
+                try { if (id != 0) icon = res.getClass().getMethod("getDrawableForDensity", int.class, int.class, Class.forName("android.content.res.Resources$Theme")).invoke(res, id, 480, null); }
+                catch (InvocationTargetException e) { icon = pm.getClass().getMethod("getApplicationIcon", String.class).invoke(pm, app); } } // no copy at this density: the one Android shows
         } catch (Throwable t) { Throwable x = t; StringBuilder b = new StringBuilder(); while (x != null) { b.append(" <- ").append(x); x = x.getCause(); } log("standby icon:" + b); }
         int accent = accentOf(icon), bot = bottomDisplay();
         for (int id : bot > 0 ? new int[]{0, bot} : new int[]{0}) {
@@ -6599,7 +6604,7 @@ public class ThorGov {
 
     public static void main(String[] a) throws Exception {
         { Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler(); // logcat is off on this unit: an uncaught UI-thread exception was a silent SIGKILL (exit 137)
-          Thread.setDefaultUncaughtExceptionHandler((th, e) -> { try { java.io.StringWriter w = new java.io.StringWriter(); e.printStackTrace(new java.io.PrintWriter(w)); log("CRASH in " + th.getName() + ": " + w); if (testing) System.out.println("CRASH in " + th.getName() + ": " + w); else try (FileWriter cw = new FileWriter(D + "/crash.log", true)) { cw.write("=== " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()) + " governor crash in thread " + th.getName() + "\n" + w + "\n"); } } catch (Throwable t) { } if (prev != null) prev.uncaughtException(th, e); else System.exit(10); }); }
+          Thread.setDefaultUncaughtExceptionHandler((th, e) -> { try { java.io.StringWriter w = new java.io.StringWriter(); e.printStackTrace(new java.io.PrintWriter(w)); log("CRASH in " + th.getName() + ": " + w); if (testing) System.out.println("CRASH in " + th.getName() + ": " + w); else try (FileWriter cw = new FileWriter(D + "/crash.log", true)) { cw.write("=== " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()) + " governor crash in thread " + th.getName() + "\n" + w + "\n"); } } catch (Throwable t) { } if (prev != null) prev.uncaughtException(th, e); else System.exit(10); }); }
         if (a.length == 3 && a[0].equals("zip")) { // v5.6 error reports: `ThorGov zip <out.zip> <dir>` (the Thor has no zip binary; GitHub takes .zip)
             File[] fs = new File(a[2]).listFiles(); if (fs == null) System.exit(1); Arrays.sort(fs);
             try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(a[1]))) { byte[] b = new byte[65536];
@@ -6820,6 +6825,7 @@ public class ThorGov {
                   Class.forName("android.view.MotionEvent").getMethod("obtain", long.class, long.class, int.class, int.class, java.lang.reflect.Array.newInstance(pp, 0).getClass(), java.lang.reflect.Array.newInstance(pc, 0).getClass(), int.class, int.class, float.class, float.class, int.class, int.class, int.class, int.class);
                   pc.getMethod("setAxisValue", int.class, float.class);
                   Class.forName("android.hardware.SensorManager").getMethod("registerListener", Class.forName("android.hardware.SensorEventListener"), Class.forName("android.hardware.Sensor"), int.class, Class.forName("android.os.Handler"));
+                  Object sli = sensorListener(Runnable.class, q -> { }); Map<Object, Integer> slm = new HashMap<>(); slm.put(sli, 1); if (!sli.equals(sli) || slm.get(sli) != 1 || sli.equals("x")) throw new RuntimeException("sensor listener as a map key");
                   System.out.println("input apis ok"); } catch (Exception e) { throw new RuntimeException("input apis: " + e); }
                 if (ctx != null) try { Object am = audioMgr(); int n = 0; // (test mode has no context)
                   for (Object pc0 : (List<?>) am.getClass().getMethod("getActivePlaybackConfigurations").invoke(am)) { pc0.getClass().getMethod("getPlayerState").invoke(pc0); pc0.getClass().getMethod("getClientUid").invoke(pc0); n++; }
