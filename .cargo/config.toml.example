@@ -1,0 +1,4 @@
+# Copy to .cargo/config.toml and point to your local Android NDK clang linker:
+[target.aarch64-linux-android]
+linker = "/path/to/Android/Sdk/ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+ar = "/path/to/Android/Sdk/ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
