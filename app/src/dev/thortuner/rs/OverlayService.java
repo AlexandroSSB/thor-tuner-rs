@@ -416,6 +416,9 @@ public class OverlayService extends Service {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (ThemeAcc.refresh(this) && tmView != null) {
+            tmView.refreshTheme();
+        }
         int nm = newConfig.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
         if (nm != lastUiModeNight) {
             lastUiModeNight = nm;
@@ -491,6 +494,14 @@ public class OverlayService extends Service {
                     if (blkTopView != null) hideBlankTop();
                     else showBlankTop();
                 }
+                @Override public void onToggleExtraDim() {
+                    if (dimView != null) {
+                        hideExtraDim();
+                        showBannerView(I18n.tr("Extra Dim: Off"));
+                    } else {
+                        showExtraDim();
+                    }
+                }
                 @Override public void onRequestSys() {
                     io.execute(() -> {
                         if (client == null) initClient();
@@ -521,6 +532,7 @@ public class OverlayService extends Service {
 
             tmView = new ThorManagerView(c, host, crosshairMode);
             tmView.setBlankState(blkTopView != null, blkBotView != null);
+            tmView.setExtraDimState(dimView != null);
             int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -818,6 +830,7 @@ public class OverlayService extends Service {
             lp.alpha = maxOp;
             lp.setTitle("ThorExtraDimRS");
             dimWm.addView(dimView, lp);
+            if (tmView != null) tmView.setExtraDimState(true);
             showBannerView(I18n.tr("Extra Dim: On"));
         } catch (Throwable t) {
             dimView = null;
@@ -830,6 +843,7 @@ public class OverlayService extends Service {
             try { dimWm.removeViewImmediate(dimView); } catch (Throwable ignored) { }
         }
         dimView = null;
+        if (tmView != null) tmView.setExtraDimState(false);
         maybeStopIdle();
     }
 
@@ -1055,6 +1069,8 @@ public class OverlayService extends Service {
     private void updateOverlays(JSONObject st, JSONArray logs) {
         if (st != null) {
             lastStCache = st;
+            JSONObject ocfg = st.optJSONObject("cfg");
+            if (ocfg != null) ThemeAcc.setSurface(this, ocfg.optString("theme_surface", "oled"));
             ThemeAcc.set(this, st.optString("theme", ""));
             setFilterPattern(st.optString("filter", "off"));
             setCrosshair(st.optString("crosshair", "off"));

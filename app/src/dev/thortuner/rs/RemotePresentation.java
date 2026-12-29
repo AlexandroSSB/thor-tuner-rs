@@ -19,6 +19,8 @@ public final class RemotePresentation extends Presentation {
     }
 
     private final Host host;
+    private LinearLayout rootView, gaugeRow, actionsRow;
+    private final TextView[] qaBtns = new TextView[4];
     private GaugeView gTemp, gGpu, gBat, gFan;
     private TextView statusTxt, aynBtn;
     private boolean lastAyn = false;
@@ -46,6 +48,7 @@ public final class RemotePresentation extends Presentation {
         super.onCreate(savedInstanceState);
         int dp = Math.round(getContext().getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(getContext());
+        rootView = root;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(VoimaStyle.BG);
         root.setPadding(16 * dp, 14 * dp, 16 * dp, 14 * dp);
@@ -90,6 +93,7 @@ public final class RemotePresentation extends Presentation {
 
         // Soft borderless 4-gauge card
         LinearLayout gRow = new LinearLayout(getContext());
+        gaugeRow = gRow;
         gRow.setOrientation(LinearLayout.HORIZONTAL);
         gRow.setBackground(VoimaStyle.card(VoimaStyle.CARD, 22 * dp));
         gRow.setPadding(8 * dp, 10 * dp, 8 * dp, 6 * dp);
@@ -152,6 +156,7 @@ public final class RemotePresentation extends Presentation {
 
         // Floating rounded quick dock card
         LinearLayout actions = new LinearLayout(getContext());
+        actionsRow = actions;
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setBackground(VoimaStyle.card(VoimaStyle.CARD, 22 * dp));
         actions.setPadding(8 * dp, 8 * dp, 8 * dp, 8 * dp);
@@ -179,6 +184,7 @@ public final class RemotePresentation extends Presentation {
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) blp.leftMargin = 8 * dp;
             actions.addView(b, blp);
+            qaBtns[i] = b;
         }
         root.addView(actions);
 
@@ -187,12 +193,14 @@ public final class RemotePresentation extends Presentation {
     }
 
     private int lastSelAcc = 0;
+    private int lastSelCard = 0;
 
     public void setSelectedPage(String id) {
         int acc = ThemeAcc.accent(getContext());
-        if (id.equals(active) && acc == lastSelAcc) return;
+        if (id.equals(active) && acc == lastSelAcc && VoimaStyle.CARD == lastSelCard) return;
         active = id;
         lastSelAcc = acc;
+        lastSelCard = VoimaStyle.CARD;
         int dp = Math.round(getContext().getResources().getDisplayMetrics().density);
         int activeBg = VoimaStyle.tintBg(VoimaStyle.CARD, acc, 0.24f);
         for (int i = 0; i < PAGES.length; i++) {
@@ -214,6 +222,14 @@ public final class RemotePresentation extends Presentation {
     }
 
     public void onThemeChanged() {
+        int dp = Math.round(getContext().getResources().getDisplayMetrics().density);
+        if (rootView != null) rootView.setBackgroundColor(VoimaStyle.BG);
+        if (gaugeRow != null) gaugeRow.setBackground(VoimaStyle.card(VoimaStyle.CARD, 22 * dp));
+        if (actionsRow != null) actionsRow.setBackground(VoimaStyle.card(VoimaStyle.CARD, 22 * dp));
+        for (TextView b : qaBtns) {
+            if (b != null) b.setBackground(VoimaStyle.card(VoimaStyle.CHIP, 16 * dp));
+        }
+        lastSelCard = 0;
         setSelectedPage(active);
         styleAynBtn();
     }

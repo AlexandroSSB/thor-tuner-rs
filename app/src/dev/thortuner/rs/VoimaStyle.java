@@ -17,18 +17,27 @@ import android.widget.TextView;
 // Voimathor-inspired soft tonal surface system for 120 FPS OLED rendering.
 // Centralized palette tokens, shared crisp vector icons, zero-alloc live FanCurveView, and diff helpers.
 final class VoimaStyle {
-    static final int BG = 0xFF000000;
-    static final int RAIL = 0xFF060608;
-    static final int CARD = 0xFF121216;
-    static final int CARD2 = 0xFF16161D;
-    static final int CHIP = 0xFF1C1C23;
+    static int BG = 0xFF000000;
+    static int RAIL = 0xFF060608;
+    static int CARD = 0xFF121216;
+    static int CARD2 = 0xFF16161D;
+    static int CHIP = 0xFF1C1C23;
     static final int CIRCLE_OFF = 0xFF23232C;
-    static final int BORDER = 0xFF282834;
+    static int BORDER = 0xFF282834;
     static final int BORDER_DIM = 0xFF3A3A46;
     static final int HAIRLINE = 0x16FFFFFF;
     static final int TXT = 0xFFF4F4F8;
     static final int SUB = 0xFFB8B8C6;
     static final int MUTED = 0xFF8E8E9E;
+
+    static void applySurface(int bg, int rail, int card, int chip, int border) {
+        BG = bg;
+        RAIL = rail;
+        CARD = card;
+        CARD2 = tintBg(card, chip, 0.45f);
+        CHIP = chip;
+        BORDER = border;
+    }
 
     static final int GREEN = 0xFF34D399;
     static final int AMBER = 0xFFFF9F0A;

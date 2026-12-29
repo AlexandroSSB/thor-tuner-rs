@@ -25,8 +25,6 @@ public final class ColorPickerView extends LinearLayout {
         String hexForSlot(String slotKey);
     }
 
-    private static final int CARD2 = VoimaStyle.CARD2;
-    private static final int BORDER = VoimaStyle.BORDER;
     private static final int TXT = VoimaStyle.TXT;
     private static final int MUTED = VoimaStyle.MUTED;
 
@@ -57,7 +55,7 @@ public final class ColorPickerView extends LinearLayout {
         this.activeSlot = slotKeys[0];
 
         setOrientation(VERTICAL);
-        setBackground(VoimaStyle.pill(0xFF0A0A0E, BORDER, 2, 12 * dp));
+        setBackground(VoimaStyle.pill(0xFF0A0A0E, VoimaStyle.BORDER, 2, 12 * dp));
         setPadding(10 * dp, 8 * dp, 10 * dp, 8 * dp);
 
         // Optional slot selector (e.g. Left / Right / Cycle 3 / Cycle 4)
@@ -193,7 +191,7 @@ public final class ColorPickerView extends LinearLayout {
         for (int i = 0; i < slotBtns.length; i++) {
             if (slotBtns[i] == null) continue;
             boolean on = slotKeys[i].equals(activeSlot);
-            slotBtns[i].setBackground(VoimaStyle.pill(on ? acc : CARD2, on ? acc : BORDER, 2, 8 * dp));
+            slotBtns[i].setBackground(VoimaStyle.pill(on ? acc : VoimaStyle.CARD2, on ? acc : VoimaStyle.BORDER, 2, 8 * dp));
             slotBtns[i].setTextColor(on ? onAcc : MUTED);
         }
     }

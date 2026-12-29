@@ -111,83 +111,19 @@ impl Drop for BusyGuard {
     }
 }
 
-fn theme_palette(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
-    match name {
-        "oled" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff2f2f2,ffe6e6e6,ffcccccc,ffb3b3b3,ff909090,ff707070,ff4a4a4a,ff1f1f1f,ff000000,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff2f2f2,ffe6e6e6,ffcccccc,ffb3b3b3,ff909090,ff707070,ff4a4a4a,ff1f1f1f,ff000000,ff000000,ff000000"),
-            ("accent1",  "ffffffff,ffffffff,ffffffff,ffffffff,ffffffff,ffe0e0e0,ffbdbdbd,ff9e9e9e,ff757575,ff424242,ff1a1a1a,ff000000,ff000000"),
-            ("accent2",  "ffffffff,ffffffff,ffffffff,ffffffff,ffffffff,ffe0e0e0,ffbdbdbd,ff9e9e9e,ff757575,ff424242,ff1a1a1a,ff000000,ff000000"),
-            ("accent3",  "ffffffff,ffffffff,ffffffff,ffffffff,ffffffff,ffe0e0e0,ffbdbdbd,ff9e9e9e,ff757575,ff424242,ff1a1a1a,ff000000,ff000000"),
-        ]),
-        "blue" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff1f2f4,ffe3e5e8,ffc7cbd1,ffabb1ba,ff858e9b,ff656e7b,ff434951,ff1c1e22,ff0a0b0d,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff0f2f4,ffe1e5ea,ffc4cbd4,ffa6b0bf,ff7e8da2,ff5e6d82,ff3e4856,ff1a1e23,ff0a0b0d,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffafcff,ffdbeafe,ff9ec5fb,ff6aa5f8,ff4c90f0,ff2e7bf0,ff1d73ed,ff105cc6,ff0b428e,ff072755,ff03142a,ff000000"),
-            ("accent2",  "ffffffff,fffcfcfd,ffeef2f7,ffbfd4f2,ff8cb3ea,ff6b98dc,ff5180c9,ff3b6bb5,ff2d5491,ff213d67,ff15273e,ff0b141f,ff000000"),
-            ("accent3",  "ffffffff,fffdfbfe,fff4ebfa,ffe8d6f5,ffd6b6ed,ffbf8de2,ffa864d8,ff913bce,ff762bab,ff541f7a,ff321249,ff190925,ff000000"),
-        ]),
-        "cyan" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff1f3f4,ffe3e7e8,ffc7cfd1,ffabb8ba,ff85979b,ff65787b,ff434f51,ff1c2122,ff0a0c0d,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff0f4f4,ffe1e8ea,ffc4d1d4,ffa6bbbf,ff7e9ca2,ff5e7c82,ff3e5256,ff1a2223,ff0a0d0d,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffafeff,ffd8f6fc,ff8ae8fa,ff4ddbf5,ff22c7e6,ff14b6d6,ff0ea5c6,ff0a88a6,ff086880,ff054252,ff022129,ff000000"),
-            ("accent2",  "ffffffff,fffcfdfd,ffeef5f7,ffbbe7ef,ff82d3e2,ff55bece,ff3ca7b8,ff2b8fa0,ff227382,ff195460,ff11353e,ff081b1f,ff000000"),
-            ("accent3",  "ffffffff,fffbfbfe,ffedebfa,ffdbd6f5,ffbfb6ed,ff9b8de2,ff7764d8,ff543bce,ff402bab,ff2e1f7a,ff1c1249,ff0e0925,ff000000"),
-        ]),
-        "green" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff1f4f2,ffe3e8e6,ffc7d1cc,ffabbab2,ff859b90,ff657b70,ff43514a,ff1c221f,ff0a0d0b,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff0f4f2,ffe1eae6,ffc4d4cc,ffa6bfb2,ff7ea290,ff5e8270,ff3e564a,ff1a231f,ff0a0d0b,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffafffc,ffd7fce9,ff8cf5c0,ff4de89e,ff34d399,ff1dc47d,ff10b968,ff0c9452,ff086e3c,ff054726,ff022413,ff000000"),
-            ("accent2",  "ffffffff,fffcfdfc,ffeef7f2,ffbcead3,ff82d9b0,ff56c493,ff3eb07d,ff2b9967,ff227c53,ff195c3d,ff113a27,ff081d13,ff000000"),
-            ("accent3",  "ffffffff,fffbfcfe,ffebf2fa,ffd6e5f5,ffb6d1ed,ff8db8e2,ff649ed8,ff3b85ce,ff2b6bab,ff1f4c7a,ff122e49,ff091725,ff000000"),
-        ]),
-        "purple" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff2f1f4,ffe6e3e8,ffccc7d1,ffb2abba,ff90859b,ff70657b,ff4a4351,ff1f1c22,ff0b0a0d,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff2f0f4,ffe6e1ea,ffccc4d4,ffb2a6bf,ff907ea2,ff705e82,ff4a3e56,ff1f1a23,ff0b0a0d,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffcfaff,ffece0fd,ffcca8fc,ffa974fa,ff9b5cff,ff8940f5,ff7c3aed,ff6325c9,ff481896,ff2c0e5e,ff16072f,ff000000"),
-            ("accent2",  "ffffffff,fffcfcfd,fff2eef7,ffd8c3f2,ffb592e6,ff9972d4,ff8359c2,ff6f44ad,ff58348c,ff402567,ff291842,ff140c21,ff000000"),
-            ("accent3",  "ffffffff,fffefbfc,fffaebf2,fff5d6e6,ffedb6d1,ffe28db8,ffd8649e,ffce3b85,ffab2b6b,ff7a1f4d,ff49122e,ff250917,ff000000"),
-        ]),
-        "pink" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff4f1f2,ffe8e3e6,ffd1c7cc,ffbaabb2,ff9b8590,ff7b6570,ff51434a,ff221c1f,ff0d0a0b,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff4f0f2,ffeae1e6,ffd4c4cc,ffbfa6b2,ffa27e90,ff825e70,ff563e4a,ff231a1f,ff0d0a0b,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffffafc,fffddcec,ffff9ecd,ffff6eb2,ffff5ca8,fff53d96,ffed1d85,ffc6106b,ff8e0b4d,ff55072e,ff2a0317,ff000000"),
-            ("accent2",  "ffffffff,fffdfcfc,fff7eef2,fff2bdd6,ffe58bb6,ffd6699d,ffc45288,ffaf3e73,ff8f2f5c,ff672242,ff3e1428,ff1f0a14,ff000000"),
-            ("accent3",  "ffffffff,fffefcfb,fffaf2eb,fff5e6d6,ffedd1b6,ffe2b88d,ffd89e64,ffce853b,ffab6b2b,ff7a4c1f,ff492e12,ff251709,ff000000"),
-        ]),
-        "red" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff4f1f1,ffe8e3e3,ffd1c7c7,ffbaabab,ff9b8585,ff7b6565,ff514343,ff221c1c,ff0d0a0a,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff4f0f0,ffeae1e1,ffd4c4c4,ffbfa6a6,ffa27e7e,ff825e5e,ff563e3e,ff231a1a,ff0d0a0a,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffffafa,fffddcdc,ffffa09e,ffff6e6b,ffff5a4f,fff53835,ffed1d1d,ffc61010,ff8e0b0b,ff550707,ff2a0303,ff000000"),
-            ("accent2",  "ffffffff,fffdfcfc,fff7eeee,fff2bcbc,ffe58a8a,ffd66969,ffc45252,ffaf3e3e,ff8f2f2f,ff672222,ff3e1414,ff1f0a0a,ff000000"),
-            ("accent3",  "ffffffff,fffefefb,fffafaeb,fff5f5d6,ffededb6,ffe2e28d,ffd8d864,ffcece3b,ffabab2b,ff7a7a1f,ff494912,ff252509,ff000000"),
-        ]),
-        "orange" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff4f2f1,ffe8e5e3,ffd1ccc7,ffbab2ab,ff9b8f85,ff7b6f65,ff514943,ff221e1c,ff0d0b0a,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff4f2f0,ffeae5e1,ffd4cbc4,ffbfb2a6,ffa28f7e,ff826f5e,ff56493e,ff231e1a,ff0d0b0a,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffffcfa,fffdecd9,ffffc48c,ffff9e4d,ffff8a33,fff57f22,ffed7e1d,ffc66510,ff8e480b,ff552b07,ff2a1603,ff000000"),
-            ("accent2",  "ffffffff,fffdfcfc,fff7f2ee,fff2d4b8,ffe5ae80,ffd6935c,ffc47d43,ffaf6b33,ff8f5425,ff673c1a,ff3e240f,ff1f1208,ff000000"),
-            ("accent3",  "ffffffff,fffdfefb,fff3faeb,ffe7f5d6,ffd3edb6,ffbae28d,ffa2d864,ff89ce3b,ff6fab2b,ff507a1f,ff304912,ff182509,ff000000"),
-        ]),
-        "gold" => Some(&[
-            ("neutral1", "ffffffff,ffffffff,fff4f3f1,ffe8e7e3,ffd1cfc7,ffbab6ab,ff9b9685,ff7b7665,ff514e43,ff22201c,ff0d0c0a,ff000000,ff000000"),
-            ("neutral2", "ffffffff,ffffffff,fff4f3f0,ffeae8e1,ffd4d0c4,ffbfb9a6,ffa2997e,ff82795e,ff56503e,ff23211a,ff0d0c0a,ff000000,ff000000"),
-            ("accent1",  "ffffffff,fffffefa,fffdf4d4,ffffe48a,ffffd43b,fff5c116,fff0b712,ffedb91d,ffc69910,ff8e6d0b,ff554107,ff2a2103,ff000000"),
-            ("accent2",  "ffffffff,fffdfdfc,fff7f4ee,fff2e5b8,ffe5cc80,ffd6b85c,ffc4a543,ffaf9033,ff8f7425,ff67531a,ff3e320f,ff1f1908,ff000000"),
-            ("accent3",  "ffffffff,fffcfefb,ffeefaeb,ffdef5d6,ffc3edb6,ffa2e28d,ff81d864,ff60ce3b,ff4bab2b,ff367a1f,ff204912,ff102509,ff000000"),
-        ]),
-        _ => None,
+fn normalize_theme_name(name: &str) -> Option<String> {
+    let norm = name.trim().to_ascii_lowercase();
+    if !thor_core::theme::is_valid_theme_name(&norm) {
+        return None;
     }
+    if let Some(argb) = thor_core::theme::parse_hex_color(&norm) {
+        return Some(format!("#{}", thor_core::theme::hex6(argb)));
+    }
+    Some(norm)
 }
 
-fn accent1_500(name: &str) -> Option<&'static str> {
-    let pal = theme_palette(name)?;
-    for (g, csv) in pal {
-        if *g == "accent1" {
-            return csv.split(',').nth(7);
-        }
-    }
-    None
+fn effective_style<'a>(name: &str, style: &'a str) -> &'a str {
+    if name == "oled" { "mono" } else { style }
 }
 
 pub fn current_theme() -> String {
@@ -207,34 +143,34 @@ pub fn current_theme() -> String {
         .unwrap_or_else(|_| "material".to_string())
 }
 
-// Asynchronous, paced fabricated-overlay theme switcher.
-// AYN Odin Android 13 ignores theme_customization_overlay_packages; real system color
-// changes require `cmd overlay fabricate`. Safe now because:
-//  1) MainActivity no longer tears down Display 4 RemotePresentation on overlay broadcasts.
-//  2) DaemonClient never retries writes on timeout.
-//  3) We fabricate first, only enable overlays not already enabled, and pace 25 ms per group.
-pub fn apply_theme(name: &str) -> Result<String, String> {
-    if name != "material" && theme_palette(name).is_none() {
+// Asynchronous, paced fabricated-overlay theme switcher backed by thor-core algorithmic Monet.
+pub fn apply_theme(name: &str, style: &str, apply_sys: bool) -> Result<String, String> {
+    let Some(norm) = normalize_theme_name(name) else {
         return Err(format!("unknown theme: {}", name));
+    };
+    let _ = fs::create_dir_all(config::DATA_DIR);
+    let _ = fs::write(THEME_FILE, format!("{}\n", norm));
+    invalidate_cache();
+    if !apply_sys {
+        logbuf::log(&format!("theme: app-only {} (system overlay skipped)", norm));
+        return Ok(format!("App theme: {}", norm));
     }
     if THEME_BUSY.swap(true, Ordering::SeqCst) {
         return Err("Theme update already running".to_string());
     }
-    let _ = fs::create_dir_all(config::DATA_DIR);
-    let _ = fs::write(THEME_FILE, format!("{}\n", name));
-    invalidate_cache();
-    let owned = name.to_string();
+    let owned = norm.clone();
+    let owned_style = effective_style(&norm, style).to_string();
     std::thread::Builder::new()
         .name("theme-apply".into())
         .spawn(move || {
             let _guard = BusyGuard;
-            apply_theme_worker(&owned);
+            apply_theme_worker(&owned, &owned_style);
         })
         .map_err(|e| {
             THEME_BUSY.store(false, Ordering::SeqCst);
             e.to_string()
         })?;
-    Ok(format!("Applying theme: {}", name))
+    Ok(format!("Applying theme: {}", norm))
 }
 
 fn enabled_oled_overlays() -> BTreeSet<String> {
@@ -281,7 +217,7 @@ fn run_atomic_thor_theme(args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn apply_theme_worker(name: &str) {
+fn apply_theme_worker(name: &str, style: &str) {
     let t0 = std::time::Instant::now();
     if name == "material" {
         match run_atomic_thor_theme(&["material"]) {
@@ -301,21 +237,10 @@ fn apply_theme_worker(name: &str) {
         return;
     }
 
-    let Some(pal) = theme_palette(name) else {
-        return;
-    };
+    let seed = thor_core::theme::accent_color(name);
+    let spec = thor_core::theme::monet_spec(seed, style);
 
     // Fast path: ONE atomic FabricatedOverlay containing all 65 colors (~120 ms, zero freeze!)
-    let mut spec = String::with_capacity(700);
-    for (i, (group, csv)) in pal.iter().enumerate() {
-        if i > 0 {
-            spec.push(';');
-        }
-        spec.push_str(group);
-        spec.push(':');
-        spec.push_str(csv);
-    }
-
     match run_atomic_thor_theme(&["apply", &spec]) {
         Ok(msg) => {
             if name == "oled" {
@@ -323,8 +248,9 @@ fn apply_theme_worker(name: &str) {
             }
             let actual = sh("cmd overlay lookup android android:color/system_accent1_200 2>/dev/null");
             logbuf::log(&format!(
-                "theme: {} atomic in {} ms ({}, accent1_200={})",
+                "theme: {} ({}) atomic in {} ms ({}, accent1_200={})",
                 name,
+                style,
                 t0.elapsed().as_millis(),
                 msg,
                 actual.trim()
@@ -340,7 +266,8 @@ fn apply_theme_worker(name: &str) {
     let already = enabled_oled_overlays();
     let mut fab_script = String::with_capacity(6000);
     let mut to_enable: Vec<(String, usize)> = Vec::new();
-    for (gi, (group, csv)) in pal.iter().enumerate() {
+    for (gi, entry) in spec.split(';').enumerate() {
+        let Some((group, csv)) = entry.split_once(':') else { continue };
         for (tone, hex) in TONES.iter().zip(csv.split(',')) {
             let short = format!("oled_{}_{}", group, tone);
             let full = format!("com.android.shell:{}", short);
@@ -369,17 +296,21 @@ fn apply_theme_worker(name: &str) {
 
 pub fn restore_on_boot() {
     std::thread::sleep(Duration::from_secs(3));
+    let cfg = config::load();
+    if cfg.get("theme_sys").map(|s| s.as_str()) == Some("0") {
+        return;
+    }
     let th = current_theme();
     if th == "material" {
         return;
     }
-    let Some(want) = accent1_500(&th) else {
-        return;
-    };
+    let style = cfg.get("theme_style").map(|s| s.as_str()).unwrap_or("amoled");
+    let eff = effective_style(&th, style);
+    let want = thor_core::theme::accent1_500_hex(thor_core::theme::accent_color(&th), eff);
     let cur = sh("cmd overlay lookup android android:color/system_accent1_500 2>/dev/null");
     if !cur.trim().eq_ignore_ascii_case(&format!("#{}", want)) {
-        logbuf::log(&format!("theme: restoring {} on boot (was {})", th, cur));
-        let _ = apply_theme(&th);
+        logbuf::log(&format!("theme: restoring {} ({}) on boot (was {})", th, eff, cur));
+        let _ = apply_theme(&th, eff, true);
     }
 }
 

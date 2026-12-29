@@ -87,6 +87,10 @@ pub fn defaults() -> BTreeMap<String, String> {
         ("panel_hidden", ""),
         ("wizard_done", "0"),
         ("replay_games_only", "0"),
+        ("theme_style", "amoled"),
+        ("theme_surface", "oled"),
+        ("theme_sys", "1"),
+        ("theme_sync_led", "0"),
     ];
     pairs
         .iter()
@@ -202,6 +206,11 @@ pub fn switch_profile(current: &mut BTreeMap<String, String>, target: &str) -> R
     if wiz == "1" {
         next.insert("wizard_done".into(), "1".into());
     }
+    for tk in ["theme_style", "theme_surface", "theme_sys", "theme_sync_led"] {
+        if let Some(v) = current.get(tk) {
+            next.insert(tk.into(), v.clone());
+        }
+    }
     save(&next)?;
     *current = next;
     Ok(())
@@ -278,6 +287,8 @@ pub fn validate(key: &str, val: &str) -> bool {
         "led_bri" => in_range(val, 0, 100),
         "dexopt_mode" => matches!(val, "speed" | "speed-profile" | "everything"),
         "perf_style" => matches!(val, "thor" | "ayn" | "both"),
+        "theme_style" => matches!(val, "amoled" | "tonal" | "vibrant" | "mono"),
+        "theme_surface" => matches!(val, "oled" | "tinted" | "slate"),
         "charge_cap" => matches!(val, "0" | "70" | "80" | "85" | "90"),
         "sleep_poweroff" => matches!(val, "0" | "3" | "5" | "10"),
         "panel_order" | "panel_hidden" => {

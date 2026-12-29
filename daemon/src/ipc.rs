@@ -25,6 +25,39 @@ use std::time::Duration;
 
 type BgJob = Box<dyn FnOnce() + Send>;
 
+fn theme_cfg_snapshot(state: &State) -> (String, bool, bool) {
+    let g = state.cfg.lock().ok();
+    let style = g
+        .as_ref()
+        .and_then(|m| m.get("theme_style"))
+        .cloned()
+        .unwrap_or_else(|| "amoled".into());
+    let apply_sys = g
+        .as_ref()
+        .and_then(|m| m.get("theme_sys"))
+        .map(|s| s != "0")
+        .unwrap_or(true);
+    let sync_led = g
+        .as_ref()
+        .and_then(|m| m.get("theme_sync_led"))
+        .map(|s| s == "1")
+        .unwrap_or(false);
+    (style, apply_sys, sync_led)
+}
+
+fn sync_led_to_theme(state: &State, theme_name: &str) {
+    if theme_name == "material" {
+        return;
+    }
+    let hex = thor_core::theme::hex6(thor_core::theme::accent_color(theme_name));
+    if let Ok(mut g) = state.cfg.lock() {
+        g.insert("led_link".into(), "1".into());
+        g.insert("led_c1".into(), hex.clone());
+        g.insert("led_c2".into(), hex);
+        let _ = config::save(&g);
+    }
+}
+
 // Single serialized FIFO background worker for slow Android settings/cmd/Binder writes.
 // IPC updates in-memory state immediately (<0.2 ms reply) while preserving strict write order.
 fn run_bg(job: impl FnOnce() + Send + 'static) {
@@ -293,7 +326,7 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
             if peercred_ok || parts.next().unwrap_or("") == state.token {
                 authed = true;
                 let tx = if peercred_ok { "uds" } else { "tcp" };
-                let _ = writeln!(writer, "{{\"ok\":true,\"ver\":\"3.1.1-rs\",\"transport\":\"{}\"}}", tx);
+                let _ = writeln!(writer, "{{\"ok\":true,\"ver\":\"3.3.0-rs\",\"transport\":\"{}\"}}", tx);
                 continue;
             }
             let _ = writeln!(writer, "{{\"ok\":false,\"err\":\"unauthorized\"}}");
@@ -384,6 +417,15 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
                                     if let Ok(mut t) = state.tel.lock() {
                                         t.fan_manual = -1;
                                     }
+                                }
+                                if k == "theme_style" || (k == "theme_sys" && v == "1") {
+                                    let (style_v, sys_on, _) = theme_cfg_snapshot(&state);
+                                    if sys_on {
+                                        let cur_th = themes::current_theme();
+                                        let _ = themes::apply_theme(&cur_th, &style_v, true);
+                                    }
+                                } else if k == "theme_sync_led" && v == "1" {
+                                    sync_led_to_theme(&state, &themes::current_theme());
                                 }
                                 let ks = k.to_string();
                                 let vs = v.to_string();
@@ -501,10 +543,15 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
             }
             "THEME_SET" => {
                 let name = parts.next().unwrap_or("");
-                match themes::apply_theme(name) {
+                let (style_v, apply_sys, sync_led) = theme_cfg_snapshot(&state);
+                match themes::apply_theme(name, &style_v, apply_sys) {
                     Ok(msg) => {
+                        let norm = themes::current_theme();
                         if let Ok(mut t) = state.tel.lock() {
-                            t.theme = name.to_string();
+                            t.theme = norm.clone();
+                        }
+                        if sync_led {
+                            sync_led_to_theme(&state, &norm);
                         }
                         format!("{{\"ok\":true,\"msg\":{}}}", json_escape(&msg))
                     }
@@ -1155,7 +1202,7 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
             "EXPORT_REPORT" => {
                 let out_path = "/sdcard/Download/ThorTunerRS_report.txt";
                 let mut report = String::new();
-                report.push_str("=== Thor Tuner RS Diagnostic Report (3.1.1-rs) ===\n");
+                report.push_str("=== Thor Tuner RS Diagnostic Report (3.3.0-rs) ===\n");
                 let t = state.tel.lock().map(|g| g.clone()).unwrap_or_default();
                 report.push_str(&format!("\n--- Health ---\n{}\n", health::report_json(&t)));
                 report.push_str(&format!("\n--- Battery ---\n{}\n", crate::battery::report_json()));

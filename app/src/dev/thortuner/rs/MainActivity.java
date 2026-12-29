@@ -30,8 +30,6 @@ import org.json.JSONObject;
 
 // Native 120 FPS OLED Thor Tuner UI (zero WebView, sub-ms Rust daemon over 127.0.0.1:47319).
 public final class MainActivity extends Activity implements RemotePresentation.Host {
-    private static final int BG = VoimaStyle.BG;
-    private static final int CARD = VoimaStyle.CARD;
     private static final int BORDER = VoimaStyle.HAIRLINE;
     private static final int TXT = VoimaStyle.TXT;
     private static final int MUTED = VoimaStyle.MUTED;
@@ -50,7 +48,7 @@ public final class MainActivity extends Activity implements RemotePresentation.H
     private boolean resumed = false;
     private int dp = 3;
 
-    private LinearLayout sidebar;
+    private LinearLayout rootLayout, topBarLayout, sidebar;
     private ScrollView scroller;
     private LinearLayout contentBox;
     private TextView chipCpu, chipGpu, chipBat, chipEng, pageTitle, searchBtn, aynDot, aynTxt;
@@ -270,12 +268,14 @@ public final class MainActivity extends Activity implements RemotePresentation.H
 
     private void buildRootLayout() {
         LinearLayout root = new LinearLayout(this);
+        rootLayout = root;
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(VoimaStyle.BG);
         root.setDefaultFocusHighlightEnabled(false);
 
         // Minimal Voimathor top bar (clean title left, soft borderless chips right)
         LinearLayout top = new LinearLayout(this);
+        topBarLayout = top;
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(18 * dp, 10 * dp, 18 * dp, 8 * dp);
@@ -381,10 +381,17 @@ public final class MainActivity extends Activity implements RemotePresentation.H
     }
 
     public void onThemeAccentChanged() {
+        if (rootLayout != null) rootLayout.setBackgroundColor(VoimaStyle.BG);
+        if (topBarLayout != null) topBarLayout.setBackgroundColor(VoimaStyle.RAIL);
+        if (sidebar != null) sidebar.setBackgroundColor(VoimaStyle.RAIL);
+        for (TextView ch : new TextView[]{chipCpu, chipGpu, chipBat, chipEng}) {
+            if (ch != null) ch.setBackground(VoimaStyle.card(VoimaStyle.CHIP, 16 * dp));
+        }
         if (searchBtn != null) {
             searchBtn.setBackground(VoimaStyle.card(VoimaStyle.CHIP, 16 * dp));
             searchBtn.setTextColor(TXT);
         }
+        lastAynChipAcc = 0;
         syncAynChip(isAynMode());
         if (remote != null) remote.onThemeChanged();
         showPage(curPage);
@@ -406,7 +413,7 @@ public final class MainActivity extends Activity implements RemotePresentation.H
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(4 * dp, 4 * dp, 4 * dp, 4 * dp);
-        bar.setBackground(VoimaStyle.card(CARD, 18 * dp));
+        bar.setBackground(VoimaStyle.card(VoimaStyle.CARD, 18 * dp));
         for (int i = 0; i < items.length; i++) {
             final String sid = items[i][0];
             boolean on = sid.equals(active);
@@ -1758,7 +1765,10 @@ public final class MainActivity extends Activity implements RemotePresentation.H
             }
         }
         String th = st.optString("theme", "");
-        if (!th.isEmpty() && ThemeAcc.set(this, th)) {
+        JSONObject thCfg = st.optJSONObject("cfg");
+        boolean surfChg = thCfg != null && ThemeAcc.setSurface(this, thCfg.optString("theme_surface", "oled"));
+        boolean accChg = !th.isEmpty() && ThemeAcc.set(this, th);
+        if (surfChg || accChg) {
             onThemeAccentChanged();
             return;
         }
@@ -2025,7 +2035,7 @@ public final class MainActivity extends Activity implements RemotePresentation.H
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(VoimaStyle.card(CARD, 22 * dp));
+        c.setBackground(VoimaStyle.card(VoimaStyle.CARD, 22 * dp));
         c.setPadding(18 * dp, 16 * dp, 18 * dp, 16 * dp);
         c.setDefaultFocusHighlightEnabled(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -2184,6 +2194,9 @@ public final class MainActivity extends Activity implements RemotePresentation.H
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (ThemeAcc.refresh(this)) {
+            onThemeAccentChanged();
+        }
         // Only rebuild views when system language actually changed.
         // Never tear down Display 4 RemotePresentation on theme/uiMode/overlay broadcasts.
         String nextLang = java.util.Locale.getDefault().getLanguage();

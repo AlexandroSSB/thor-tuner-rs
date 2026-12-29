@@ -23,10 +23,10 @@ import org.json.JSONObject;
 
 // Modular Phase 3 native OLED pages: System & Themes, Frosty, Apps Manager, Gallery.
 final class PagesExt {
-    private static final int CARD = VoimaStyle.CARD;
     private static final int TXT = VoimaStyle.TXT;
     private static final int MUTED = VoimaStyle.MUTED;
 
+    private static int cardCol() { return VoimaStyle.CARD; }
     private static int acc() { return ThemeAcc.accent(); }
     private static int onAcc() { return ThemeAcc.onAccent(); }
 
@@ -57,8 +57,8 @@ final class PagesExt {
         aynOpt.addView(aoRow);
         root.addView(aynOpt);
 
-        // System Themes card
-        LinearLayout thCard = card(act, "System Theme (Material You Fabricated Overlays)", dp);
+        // Appearance & Themes card
+        LinearLayout thCard = card(act, "Appearance & Themes", dp);
         TextView thLoading = text(act, "Loading system settings...", 12, MUTED, false);
         thCard.addView(thLoading);
         root.addView(thCard);
@@ -102,29 +102,172 @@ final class PagesExt {
                     return;
                 }
 
-                String curTh = s.optString("theme", "oled");
-                final java.util.List<TextView> thGroup = new java.util.ArrayList<>();
-                final java.util.List<String> thVals = new java.util.ArrayList<>();
-                Pick thPick = val -> {
-                    if (applyThemeDebounced(act, client, io, ui, val, () -> ref.reload("system"))) {
-                        for (int j = 0; j < thGroup.size(); j++) {
-                            boolean sel = thVals.get(j).equals(val);
-                            thGroup.get(j).setBackground(VoimaStyle.card(sel ? acc() : VoimaStyle.CHIP, 14 * dp));
-                            thGroup.get(j).setTextColor(sel ? onAcc() : TXT);
-                        }
+                String curTh = s.optString("theme", ThemeAcc.name());
+                JSONObject liveCfg = lastStatus != null ? lastStatus.optJSONObject("cfg") : null;
+                String curStyle = liveCfg != null ? liveCfg.optString("theme_style", "amoled") : "amoled";
+                String curSurf = liveCfg != null ? liveCfg.optString("theme_surface", ThemeAcc.surface()) : ThemeAcc.surface();
+                boolean curSys = liveCfg == null || !"0".equals(liveCfg.optString("theme_sys", "1"));
+                boolean curSyncLed = liveCfg != null && "1".equals(liveCfg.optString("theme_sync_led", "0"));
+
+                // Visual color swatch grid (2 rows x 5 presets + Custom Color toggle)
+                final String[][] presetRows = {
+                    {"oled", "blue", "cyan", "green", "purple"},
+                    {"pink", "red", "orange", "gold", "material"}
+                };
+                final String[][] labelRows = {
+                    {"OLED", "Blue", "Cyan", "Green", "Purple"},
+                    {"Pink", "Red", "Orange", "Gold", "Material"}
+                };
+                final java.util.List<LinearLayout> swCells = new java.util.ArrayList<>();
+                final java.util.List<TextView> swLabels = new java.util.ArrayList<>();
+                final java.util.List<String> swVals = new java.util.ArrayList<>();
+
+                final Runnable[] styleSwatches = new Runnable[1];
+                final String[] activeTh = {curTh};
+                styleSwatches[0] = () -> {
+                    for (int j = 0; j < swCells.size(); j++) {
+                        boolean sel = swVals.get(j).equalsIgnoreCase(activeTh[0]);
+                        swCells.get(j).setBackground(sel
+                                ? VoimaStyle.pill(VoimaStyle.tintBg(VoimaStyle.CHIP, acc(), 0.28f), acc(), 2 * dp, 14 * dp)
+                                : VoimaStyle.card(VoimaStyle.CHIP, 14 * dp));
+                        swLabels.get(j).setTextColor(sel ? TXT : VoimaStyle.SUB);
                     }
                 };
-                thCard.addView(segRowGrouped(act,
-                        new String[]{"oled", "blue", "cyan", "green", "purple"},
-                        new String[]{"OLED", "Blue", "Cyan", "Green", "Purple"}, curTh, dp,
-                        thGroup, thVals, thPick));
-                LinearLayout t2 = segRowGrouped(act,
-                        new String[]{"pink", "red", "orange", "gold", "material"},
-                        new String[]{"Pink", "Red", "Orange", "Gold", "Material"}, curTh, dp,
-                        thGroup, thVals, thPick);
-                LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                t2lp.topMargin = 6 * dp;
-                thCard.addView(t2, t2lp);
+
+                Pick thPick = val -> {
+                    if (applyThemeDebounced(act, client, io, ui, val, null)) {
+                        activeTh[0] = val;
+                        styleSwatches[0].run();
+                    }
+                };
+
+                for (int rIdx = 0; rIdx < 2; rIdx++) {
+                    LinearLayout swRow = new LinearLayout(act);
+                    swRow.setOrientation(LinearLayout.HORIZONTAL);
+                    for (int cIdx = 0; cIdx < 5; cIdx++) {
+                        final String tv = presetRows[rIdx][cIdx];
+                        final String tl = labelRows[rIdx][cIdx];
+                        LinearLayout cell = new LinearLayout(act);
+                        cell.setOrientation(LinearLayout.VERTICAL);
+                        cell.setGravity(Gravity.CENTER);
+                        cell.setPadding(6 * dp, 9 * dp, 6 * dp, 9 * dp);
+                        cell.setDefaultFocusHighlightEnabled(false);
+
+                        int dotCol = ThemeAcc.colorFor(act, tv);
+                        View dot = new View(act);
+                        dot.setBackground(VoimaStyle.circleRing(dotCol, 0x33FFFFFF, dp));
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(22 * dp, 22 * dp);
+                        dlp.bottomMargin = 5 * dp;
+                        cell.addView(dot, dlp);
+
+                        TextView lbl = text(act, tl, 11, VoimaStyle.SUB, true);
+                        lbl.setGravity(Gravity.CENTER);
+                        lbl.setSingleLine(true);
+                        cell.addView(lbl);
+
+                        cell.setOnClickListener(v -> thPick.onPick(tv));
+                        VoimaStyle.attachPressScale(cell);
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (cIdx > 0) clp.leftMargin = 6 * dp;
+                        swRow.addView(cell, clp);
+                        swCells.add(cell);
+                        swLabels.add(lbl);
+                        swVals.add(tv);
+                    }
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (rIdx > 0) rlp.topMargin = 6 * dp;
+                    thCard.addView(swRow, rlp);
+                }
+                styleSwatches[0].run();
+
+                // Custom Hex Color picker toggle
+                final boolean[] showCustom = {curTh.startsWith("#")};
+                LinearLayout custHdr = row(act, dp);
+                LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                chLp.topMargin = 8 * dp;
+                custHdr.addView(text(act, "Custom Color", 13, MUTED, true), weight1());
+                final ColorPickerView[] cpRef = new ColorPickerView[1];
+                final TextView custBtn = text(act, curTh.startsWith("#") ? curTh.toUpperCase(java.util.Locale.US) : "Custom", 11.5f,
+                        showCustom[0] ? onAcc() : TXT, true);
+                custBtn.setPadding(12 * dp, 6 * dp, 12 * dp, 6 * dp);
+                custBtn.setBackground(VoimaStyle.card(showCustom[0] ? acc() : VoimaStyle.CHIP, 12 * dp));
+                custBtn.setOnClickListener(v -> {
+                    showCustom[0] = !showCustom[0];
+                    if (cpRef[0] != null) cpRef[0].setVisibility(showCustom[0] ? View.VISIBLE : View.GONE);
+                    custBtn.setBackground(VoimaStyle.card(showCustom[0] ? acc() : VoimaStyle.CHIP, 12 * dp));
+                    custBtn.setTextColor(showCustom[0] ? onAcc() : TXT);
+                });
+                custHdr.addView(custBtn);
+                thCard.addView(custHdr, chLp);
+
+                ColorPickerView cp = new ColorPickerView(act, new String[]{"theme"}, new String[]{"Theme"},
+                        ThemeAcc.hex6(), (slot, hex6, fin) -> {
+                    String hexName = "#" + hex6;
+                    custBtn.setText(hexName.toUpperCase(java.util.Locale.US));
+                    if (fin) {
+                        activeTh[0] = hexName;
+                        ThemeAcc.set(act, hexName);
+                        styleSwatches[0].run();
+                        if (act instanceof MainActivity) ((MainActivity) act).onThemeAccentChanged();
+                        runRpc(act, client, io, ui, "THEME_SET " + hexName, null);
+                    }
+                });
+                cp.setVisibility(showCustom[0] ? View.VISIBLE : View.GONE);
+                LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cpLp.topMargin = 6 * dp;
+                cpRef[0] = cp;
+                thCard.addView(cp, cpLp);
+
+                // Surface Mode (Pure OLED / Tinted / Slate)
+                TextView surfLbl = text(act, "Surface", 13, MUTED, true);
+                surfLbl.setPadding(0, 12 * dp, 0, 6 * dp);
+                thCard.addView(surfLbl);
+                thCard.addView(segRow(act, new String[]{"oled", "tinted", "slate"},
+                        new String[]{"Pure OLED", "Tinted", "Slate"}, curSurf, dp, val -> {
+                    ThemeAcc.setSurface(act, val);
+                    if (act instanceof MainActivity) ((MainActivity) act).onThemeAccentChanged();
+                    ref.sendCfg("theme_surface", val);
+                }));
+
+                // Palette Style (AMOLED / Tonal / Vibrant)
+                TextView stLbl = text(act, "Palette Style", 13, MUTED, true);
+                stLbl.setPadding(0, 12 * dp, 0, 6 * dp);
+                thCard.addView(stLbl);
+                thCard.addView(segRow(act, new String[]{"amoled", "tonal", "vibrant"},
+                        new String[]{"AMOLED", "Tonal", "Vibrant"}, curStyle, dp,
+                        val -> ref.sendCfg("theme_style", val)));
+
+                // Apply to Android System (Material You) toggle
+                LinearLayout sysSwRow = row(act, dp);
+                LinearLayout sysSwTxt = col(act);
+                sysSwTxt.addView(text(act, "Apply to Android System (Material You)", 13.5f, TXT, true));
+                sysSwTxt.addView(text(act, "Off = instant app & Manager theme without system overlay reload", 11.5f, MUTED, false));
+                sysSwRow.addView(sysSwTxt, weight1());
+                Switch sysSw = new Switch(act);
+                sysSw.setChecked(curSys);
+                sysSw.setDefaultFocusHighlightEnabled(false);
+                sysSw.setOnCheckedChangeListener((b, chk) -> ref.sendCfg("theme_sys", chk ? "1" : "0"));
+                sysSwRow.addView(sysSw);
+                LinearLayout.LayoutParams ssrLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ssrLp.topMargin = 6 * dp;
+                thCard.addView(sysSwRow, ssrLp);
+
+                // Sync Stick LEDs to Theme toggle
+                LinearLayout ledSwRow = row(act, dp);
+                LinearLayout ledSwTxt = col(act);
+                ledSwTxt.addView(text(act, "Sync Stick LEDs to Theme", 13.5f, TXT, true));
+                ledSwTxt.addView(text(act, "Automatically match joystick LED color to the active theme", 11.5f, MUTED, false));
+                ledSwRow.addView(ledSwTxt, weight1());
+                Switch ledSw = new Switch(act);
+                ledSw.setChecked(curSyncLed);
+                ledSw.setDefaultFocusHighlightEnabled(false);
+                ledSw.setOnCheckedChangeListener((b, chk) -> ref.sendCfg("theme_sync_led", chk ? "1" : "0"));
+                ledSwRow.addView(ledSw);
+                thCard.addView(ledSwRow);
 
                 // Animation scale (in-place seg highlight, no scroll-resetting page reload)
                 syCard.addView(text(act, "Animation Scale", 13, MUTED, true));
@@ -435,13 +578,23 @@ final class PagesExt {
     private static boolean applyThemeDebounced(Activity act, DaemonClient client, ExecutorService io,
                                                Handler ui, String val, Runnable after) {
         long now = android.os.SystemClock.elapsedRealtime();
-        if (now - lastThemeTapMs < 500) return false;
+        if (now - lastThemeTapMs < 400) return false;
         lastThemeTapMs = now;
         ThemeAcc.set(act, val);
         if (act instanceof MainActivity) {
             ((MainActivity) act).onThemeAccentChanged();
         }
-        runRpc(act, client, io, ui, "THEME_SET " + val, after);
+        Runnable postHook = () -> {
+            if ("material".equals(val)) {
+                ui.postDelayed(() -> {
+                    if (ThemeAcc.refresh(act) && act instanceof MainActivity) {
+                        ((MainActivity) act).onThemeAccentChanged();
+                    }
+                }, 550);
+            }
+            if (after != null) after.run();
+        };
+        runRpc(act, client, io, ui, "THEME_SET " + val, postHook);
         return true;
     }
 
@@ -468,28 +621,6 @@ final class PagesExt {
         } catch (Throwable ignored) {
             return false;
         }
-    }
-
-    private static LinearLayout segRowGrouped(Activity act, String[] vals, String[] labels, String cur, int dp,
-                                              java.util.List<TextView> groupBtns, java.util.List<String> groupVals, Pick pick) {
-        LinearLayout seg = new LinearLayout(act);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < vals.length; i++) {
-            final String v = vals[i];
-            boolean on = segMatch(v, cur);
-            TextView b = text(act, labels[i], 12, on ? onAcc() : TXT, true);
-            b.setGravity(Gravity.CENTER);
-            b.setPadding(10 * dp, 9 * dp, 10 * dp, 9 * dp);
-            b.setBackground(VoimaStyle.card(on ? acc() : VoimaStyle.CHIP, 14 * dp));
-            b.setDefaultFocusHighlightEnabled(false);
-            b.setOnClickListener(view -> pick.onPick(v));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = 6 * dp;
-            seg.addView(b, lp);
-            groupBtns.add(b);
-            groupVals.add(v);
-        }
-        return seg;
     }
 
     private static LinearLayout segRow(Activity act, String[] vals, String[] labels, String cur, int dp, Pick pick) {
@@ -550,7 +681,7 @@ final class PagesExt {
     private static LinearLayout card(Activity act, String title, int dp) {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(VoimaStyle.card(CARD, 22 * dp));
+        c.setBackground(VoimaStyle.card(cardCol(), 22 * dp));
         c.setPadding(18 * dp, 16 * dp, 18 * dp, 16 * dp);
         c.setDefaultFocusHighlightEnabled(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

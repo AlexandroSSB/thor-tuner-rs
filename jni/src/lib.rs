@@ -122,6 +122,37 @@ pub unsafe extern "C" fn Java_dev_thortuner_rs_ThorCore_heatColor(
     theme::heat_color(t, g, o, r) as JInt
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn Java_dev_thortuner_rs_ThorCore_surfaceColors(
+    env: JniEnv,
+    _cls: JObject,
+    accent_argb: JInt,
+    mode: JString,
+    out5: JIntArray,
+) {
+    if env.is_null() || out5.is_null() {
+        return;
+    }
+    let m = jstring_to_string(env, mode);
+    let cols = theme::surface_colors(accent_argb as u32, &m);
+    let tbl = *env;
+    let get_len: GetArrayLengthFn = std::mem::transmute(*tbl.add(SLOT_GET_ARRAY_LENGTH));
+    let get_elems: GetIntArrayElemsFn = std::mem::transmute(*tbl.add(SLOT_GET_INT_ARRAY_ELEMENTS));
+    let rel_elems: ReleaseIntArrayElemsFn = std::mem::transmute(*tbl.add(SLOT_RELEASE_INT_ARRAY_ELEMENTS));
+    if get_len(env, out5) < 5 {
+        return;
+    }
+    let ptr = get_elems(env, out5, std::ptr::null_mut());
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::slice::from_raw_parts_mut(ptr, 5);
+    for i in 0..5 {
+        slice[i] = cols[i] as JInt;
+    }
+    rel_elems(env, out5, ptr, 0);
+}
+
 // ---- Color Picker Math ----
 
 #[no_mangle]

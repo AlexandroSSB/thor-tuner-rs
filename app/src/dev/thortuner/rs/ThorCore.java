@@ -18,6 +18,7 @@ final class ThorCore {
     static native int accentColor(String name);
     static native int onAccentColor(int argb);
     static native int heatColor(int t, int g, int o, int r);
+    static native void surfaceColors(int accentArgb, String mode, int[] out5);
     static native int hsvToRgb(float h, float s, float v);
     static native float rgbToHue(int r, int g, int b);
 

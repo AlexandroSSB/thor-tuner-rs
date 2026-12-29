@@ -42,14 +42,12 @@ public final class ThorManagerView extends LinearLayout {
         void onFilterPattern(String id);
         void onToggleBlankBot();
         void onToggleBlankTop();
+        void onToggleExtraDim();
         void onRequestSys();
         void onQueryJson(String cmd, JsonCb cb);
         void onShowGrip();
     }
 
-    private static final int BG = VoimaStyle.BG;
-    private static final int CARD = VoimaStyle.CARD;
-    private static final int CARD2 = VoimaStyle.CHIP;
     private static final int BORDER = VoimaStyle.HAIRLINE;
     private static final int TXT = VoimaStyle.TXT;
     private static final int MUTED = VoimaStyle.MUTED;
@@ -58,21 +56,24 @@ public final class ThorManagerView extends LinearLayout {
     private static final int RED_STROKE = 0xFFA63238;
     private static final int GREEN = VoimaStyle.GREEN;
 
+    private int bgCol() { return VoimaStyle.BG; }
+    private int cardCol() { return VoimaStyle.CARD; }
+    private int chipCol() { return VoimaStyle.CHIP; }
     private int acc() { return ThemeAcc.accent(c); }
     private int onAcc() { return ThemeAcc.onAccent(); }
 
     private static final String[][] TABS = {
         {"monitor", "Monitor"},
         {"perf", "Performance"},
+        {"power", "Power"},
         {"display", "Display"},
         {"lights", "Lights"},
         {"controls", "Controls"},
         {"audio", "Audio"},
-        {"power", "Power"},
         {"apps", "Apps"},
         {"guide", "Guide"},
         {"views", "Views"},
-        {"system", "System"}
+        {"system", "Tools"}
     };
 
     private static final String[] SWATCHES = {
@@ -95,25 +96,29 @@ public final class ThorManagerView extends LinearLayout {
     private String curTab = "quick";
     private int quickPage = 0;
     private int quickPages = 2;
-    private String lastTheme = "";
-    private String builtPerfStyle = "thor";
+    private String lastThemeSig = "";
     private String builtEngineMode = "thor";
     private String crosshairMode = "off";
     private boolean joinBri = false;
     private boolean topBlanked = false;
     private boolean botBlanked = false;
+    private boolean extraDimOn = false;
     private JSONObject lastSt;
     private JSONObject lastSys;
     private JSONArray lastLogs;
 
     // Top status strip, Media Island pill, advanced tabs, bottom dock
     private View tabBarWrap, mediaPill;
+    private LinearLayout dockView;
+    private final Map<String, View> themeDotViews = new LinkedHashMap<>();
+    private String lastThemeDotName = "";
     private TextView tvClock, tvGameChip, btnCloseGame, tvStatusWifi, tvStatusBat, tvMediaTitle, btnMediaPlay, btnAynChip;
     private boolean lastAynMode = false;
     private final Date tmpDate = new Date();
     private int lastMonBtnMask = -1;
     private int lastFanAutoState = -1;
     private int lastClipRecState = -1;
+    private int lastDispNightState = -1;
     private String lastSwatchHex = "";
     private final Map<String, Integer> sysTileState = new LinkedHashMap<>();
     private final Map<String, TextView> tabBtns = new LinkedHashMap<>();
@@ -157,6 +162,11 @@ public final class ThorManagerView extends LinearLayout {
                 && lastSt.optJSONObject("cfg") != null
                 && "ayn".equals(lastSt.optJSONObject("cfg").optString("engine_mode", "thor"));
     }
+
+    private static boolean isModeSensitiveTab(String id) {
+        return "perf".equals(id) || "power".equals(id) || "display".equals(id)
+                || "lights".equals(id) || "controls".equals(id);
+    }
     private final SimpleDateFormat fmtClock = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private TextView tvHeroPill, tvHeroFps, tvHeroFt, tvBentoTemp, tvBentoFan;
     private GaugeView.SparkView heroSpark;
@@ -164,12 +174,14 @@ public final class ThorManagerView extends LinearLayout {
     private int lastHeroAcc = 0;
     private String lastTileCfgSig = "";
     private boolean editingTiles = false;
+    private int editScrollY = 0;
     private final java.util.List<String> editOrder = new java.util.ArrayList<>();
     private final java.util.Set<String> editHidden = new java.util.HashSet<>();
     private OdinWidgets.MiniRing ringCpu, ringGpu, ringPwr, ringRam;
     private final Map<String, OdinWidgets.IconBadge> bentoIcons = new LinkedHashMap<>();
     private final Map<String, TextView> bentoLabels = new LinkedHashMap<>();
-    private View dotP0, dotP1, dotP2;
+    private View dotP0, dotP1, dotP2, bentoDotsWrap, bentoMidRow;
+    private TextView btnEditTiles;
     private LinearLayout bentoGridWrap;
 
     // Tab-local live refs (cleared on tab rebuild)
@@ -179,6 +191,8 @@ public final class ThorManagerView extends LinearLayout {
     private final TextView[] clkMhz = new TextView[4];
     private final TextView[] clkSub = new TextView[4];
     private TextView btnPause, btnReplay, btnShotBoth;
+    private TextView btnDispNight, btnDispDim, btnDispBlkBot, btnDispBlkTop;
+    private TextView btnQDim, btnQBlkBot, btnQBlkTop;
 
     private GaugeView.LedPreviewView ledPrev;
     private TextView tvLedInfo, btnCustomCol;
@@ -202,12 +216,13 @@ public final class ThorManagerView extends LinearLayout {
         this.c = ctx;
         this.host = host;
         this.crosshairMode = initialCrosshair != null ? initialCrosshair : "off";
-        this.lastTheme = ThemeAcc.name();
+        ThemeAcc.init(ctx);
+        this.lastThemeSig = ThemeAcc.signature();
         this.audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         this.dp = Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density));
 
         setOrientation(VERTICAL);
-        setBackgroundColor(BG);
+        setBackgroundColor(bgCol());
         setPadding(10 * dp, 8 * dp, 10 * dp, 8 * dp);
 
         buildHeader();
@@ -236,6 +251,11 @@ public final class ThorManagerView extends LinearLayout {
         updateBlankButtons();
     }
 
+    public void setExtraDimState(boolean on) {
+        this.extraDimOn = on;
+        updateExtraDimButtons();
+    }
+
     public String getCurrentTab() {
         return curTab;
     }
@@ -257,18 +277,33 @@ public final class ThorManagerView extends LinearLayout {
         if (lastSt != null) update(lastSt, lastLogs);
     }
 
+    public void refreshTheme() {
+        lastThemeSig = ThemeAcc.signature();
+        setBackgroundColor(bgCol());
+        if (dockView != null) dockView.setBackground(VoimaStyle.card(cardCol(), 24 * dp));
+        if (btnAynChip != null) {
+            int a = acc();
+            btnAynChip.setBackground(VoimaStyle.card(lastAynMode ? VoimaStyle.tintBg(cardCol(), a, 0.28f) : chipCol(), 999 * dp));
+            btnAynChip.setTextColor(lastAynMode ? a : MUTED);
+        }
+        selectTab(curTab);
+    }
+
     public void update(JSONObject st, JSONArray logs) {
         if (st == null) return;
         this.lastSt = st;
         if (logs != null) this.lastLogs = logs;
 
+        JSONObject thCfg = st.optJSONObject("cfg");
+        if (thCfg != null) ThemeAcc.setSurface(c, thCfg.optString("theme_surface", "oled"));
         String th = st.optString("theme", "");
-        if (!th.isEmpty() && !th.equals(lastTheme)) {
-            boolean wasEmpty = lastTheme.isEmpty();
-            lastTheme = th;
-            ThemeAcc.set(c, th);
+        if (!th.isEmpty()) ThemeAcc.set(c, th);
+        String sigNow = ThemeAcc.signature();
+        if (!sigNow.equals(lastThemeSig)) {
+            boolean wasEmpty = lastThemeSig.isEmpty();
+            lastThemeSig = sigNow;
             if (!wasEmpty) {
-                selectTab(curTab);
+                refreshTheme();
                 return;
             }
         }
@@ -310,7 +345,7 @@ public final class ThorManagerView extends LinearLayout {
                 btnAynChip.setBackground(VoimaStyle.card(aynNow ? VoimaStyle.tintBg(VoimaStyle.CARD, a, 0.28f) : VoimaStyle.CHIP, 999 * dp));
                 btnAynChip.setTextColor(aynNow ? a : MUTED);
                 if ("quick".equals(curTab) && !editingTiles) populateBentoGrid();
-                else if ("lights".equals(curTab)) { selectTab("lights"); return; }
+                else if (isModeSensitiveTab(curTab)) { selectTab(curTab); return; }
             }
             updateMediaPill();
 
@@ -376,7 +411,7 @@ public final class ThorManagerView extends LinearLayout {
             if ("quick".equals(curTab) && !editingTiles) {
                 populateBentoGrid();
                 if (lastSt != null) applyBento(lastSt, optCfg());
-            } else if ("lights".equals(curTab) || "perf".equals(curTab)) {
+            } else if (isModeSensitiveTab(curTab)) {
                 selectTab(curTab);
             }
             host.onCommand("SET_ENGINE_PRESET " + nextMode);
@@ -497,9 +532,10 @@ public final class ThorManagerView extends LinearLayout {
     private void buildDock() {
         // Voimathor floating rounded dock card (panel-styles.png)
         LinearLayout dock = new LinearLayout(c);
+        dockView = dock;
         dock.setOrientation(HORIZONTAL);
         dock.setGravity(Gravity.CENTER_VERTICAL);
-        dock.setBackground(VoimaStyle.card(CARD, 24 * dp));
+        dock.setBackground(VoimaStyle.card(cardCol(), 24 * dp));
         dock.setPadding(8 * dp, 8 * dp, 8 * dp, 6 * dp);
 
         String[][] items = {
@@ -553,7 +589,7 @@ public final class ThorManagerView extends LinearLayout {
         for (Map.Entry<String, TextView> e : tabBtns.entrySet()) {
             boolean on = e.getKey().equals(id);
             TextView b = e.getValue();
-            b.setBackground(pill(on ? WHITE : CARD2, on ? WHITE : BORDER, 16 * dp));
+            b.setBackground(pill(on ? WHITE : chipCol(), on ? WHITE : BORDER, 16 * dp));
             b.setTextColor(on ? 0xFF000000 : MUTED);
         }
 
@@ -562,21 +598,31 @@ public final class ThorManagerView extends LinearLayout {
         segSelected.clear();
         sysTiles.clear();
         sysTileState.clear();
+        themeDotViews.clear();
+        lastThemeDotName = "";
         bentoIcons.clear();
         bentoLabels.clear();
         swatchViews.clear();
         lastMonBtnMask = -1;
         lastFanAutoState = -1;
         lastClipRecState = -1;
+        lastDispNightState = -1;
         lastSwatchHex = "";
         gFps = gTemp = gRam = null;
         ringCpu = ringGpu = ringPwr = ringRam = null;
         tvHeroPill = tvHeroFps = tvBentoTemp = tvBentoFan = null;
+        bentoDotsWrap = null;
+        bentoMidRow = null;
+        btnEditTiles = null;
+        editingTiles = false;
+        editScrollY = 0;
         lastHeroHz = -1;
         spark = null;
         ledPrev = null;
         customPicker = null;
         btnPause = btnReplay = btnShotBoth = null;
+        btnDispNight = btnDispDim = btnDispBlkBot = btnDispBlkTop = null;
+        btnQDim = btnQBlkBot = btnQBlkTop = null;
         sbBriTop = sbBriBot = sbLedBri = sbFan = sbVol = sbSat = sbPower = null;
         bodyBox.removeAllViews();
         bodyScroll.scrollTo(0, 0);
@@ -588,15 +634,16 @@ public final class ThorManagerView extends LinearLayout {
             case "perf": buildPerf(); break;
             case "display": buildDisplay(); host.onRequestSys(); break;
             case "lights": buildLights(); break;
-            case "controls": buildControls(); break;
+            case "controls": buildControls(); host.onRequestSys(); break;
             case "audio": buildAudio(); host.onRequestSys(); break;
-            case "power": buildPower(); break;
+            case "power": buildPower(); host.onRequestSys(); break;
             case "apps": buildApps(); break;
             case "guide": buildGuide(); break;
             case "views": buildViews(); break;
             case "system": buildSystem(); host.onRequestSys(); break;
         }
         updateBlankButtons();
+        updateExtraDimButtons();
         if (lastSt != null) update(lastSt, lastLogs);
     }
 
@@ -621,10 +668,15 @@ public final class ThorManagerView extends LinearLayout {
             int cur = lastSt != null ? lastSt.optInt("hz", 120) : 120;
             int next = cur <= 60 ? 120 : 60;
             putOptSt("hz", next);
-            putOptSt("fps_cap", next);
-            putOptCfg("gov_hz", "0");
-            applyBento(lastSt, optCfg());
-            host.onCommand("SET_FPS_CAP " + next);
+            if (isAynOn()) {
+                applyBento(lastSt, optCfg());
+                host.onCommand("SET_HZ " + next);
+            } else {
+                putOptSt("fps_cap", next);
+                putOptCfg("gov_hz", "0");
+                applyBento(lastSt, optCfg());
+                host.onCommand("SET_FPS_CAP " + next);
+            }
         });
         fpsCard.addView(tvHeroPill, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -662,6 +714,7 @@ public final class ThorManagerView extends LinearLayout {
 
             @Override
             public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                if (editingTiles) return false;
                 switch (ev.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_DOWN:
                         sx = ev.getX();
@@ -682,6 +735,7 @@ public final class ThorManagerView extends LinearLayout {
 
             @Override
             public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (editingTiles) return false;
                 switch (ev.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_DOWN:
                         sx = ev.getX();
@@ -714,7 +768,7 @@ public final class ThorManagerView extends LinearLayout {
             }
         };
         gridCard.setOrientation(VERTICAL);
-        gridCard.setBackground(VoimaStyle.card(CARD, 24 * dp));
+        gridCard.setBackground(VoimaStyle.card(cardCol(), 24 * dp));
         gridCard.setPadding(10 * dp, 12 * dp, 10 * dp, 6 * dp);
 
         bentoGridWrap = new LinearLayout(c);
@@ -751,20 +805,22 @@ public final class ThorManagerView extends LinearLayout {
             switchQuickPage(next, next > quickPage ? 1 : -1);
         });
         dotsRow.addView(dots, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView btnEdit = tv("✎", 12, editingTiles ? acc() : MUTED, true);
+        bentoDotsWrap = dots;
+        TextView btnEdit = tv("✎", 13, editingTiles ? acc() : MUTED, true);
+        btnEditTiles = btnEdit;
         btnEdit.setGravity(Gravity.CENTER);
-        btnEdit.setPadding(6 * dp, 2 * dp, 6 * dp, 2 * dp);
+        btnEdit.setPadding(8 * dp, 4 * dp, 8 * dp, 4 * dp);
         btnEdit.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             editingTiles = !editingTiles;
-            btnEdit.setTextColor(editingTiles ? acc() : MUTED);
+            editScrollY = 0;
             if (editingTiles) loadEditTileState();
             populateBentoGrid();
             if (!editingTiles && lastSt != null) {
                 applyBento(lastSt, optCfg());
             }
         });
-        dotsRow.addView(btnEdit, new LinearLayout.LayoutParams(28 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dotsRow.addView(btnEdit, new LinearLayout.LayoutParams(34 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
         gridCard.addView(dotsRow);
 
         topRow.addView(gridCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f));
@@ -772,6 +828,7 @@ public final class ThorManagerView extends LinearLayout {
 
         // Middle Telemetry Row (Left 36%: TEMP + FAN | Right 64%: 4 Color-Coded Mini Rings)
         LinearLayout midRow = new LinearLayout(c);
+        bentoMidRow = midRow;
         midRow.setOrientation(HORIZONTAL);
         LinearLayout.LayoutParams mrp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.95f);
         mrp.topMargin = 8 * dp;
@@ -784,7 +841,7 @@ public final class ThorManagerView extends LinearLayout {
         LinearLayout tCol = new LinearLayout(c);
         tCol.setOrientation(VERTICAL);
         tCol.setGravity(Gravity.CENTER_VERTICAL);
-        tCol.setBackground(VoimaStyle.card(CARD, 20 * dp));
+        tCol.setBackground(VoimaStyle.card(cardCol(), 20 * dp));
         tCol.setPadding(12 * dp, 10 * dp, 10 * dp, 10 * dp);
         LinearLayout tHdr = new LinearLayout(c);
         tHdr.setOrientation(HORIZONTAL);
@@ -807,7 +864,7 @@ public final class ThorManagerView extends LinearLayout {
         LinearLayout fCol = new LinearLayout(c);
         fCol.setOrientation(VERTICAL);
         fCol.setGravity(Gravity.CENTER_VERTICAL);
-        fCol.setBackground(VoimaStyle.card(CARD, 20 * dp));
+        fCol.setBackground(VoimaStyle.card(cardCol(), 20 * dp));
         fCol.setPadding(12 * dp, 10 * dp, 10 * dp, 10 * dp);
         LinearLayout fHdr = new LinearLayout(c);
         fHdr.setOrientation(HORIZONTAL);
@@ -897,58 +954,119 @@ public final class ThorManagerView extends LinearLayout {
 
     private void populateBentoGrid() {
         if (bentoGridWrap == null) return;
+        bentoGridWrap.animate().cancel();
+        bentoGridWrap.setTranslationX(0f);
+        bentoGridWrap.setAlpha(1f);
         bentoGridWrap.removeAllViews();
         bentoIcons.clear();
         bentoLabels.clear();
 
+        if (btnEditTiles != null) {
+            btnEditTiles.setTextColor(editingTiles ? acc() : MUTED);
+        }
+        if (bentoDotsWrap != null) {
+            bentoDotsWrap.setVisibility(editingTiles ? INVISIBLE : VISIBLE);
+        }
+        if (bentoMidRow != null) {
+            bentoMidRow.setVisibility(editingTiles ? GONE : VISIBLE);
+        }
+
         if (editingTiles) {
-            ScrollView sv = new ScrollView(c);
+            // Pin inner ScrollView height to bodyScroll viewport so outer ScrollView never expands past screen!
+            int availH = bodyScroll != null ? bodyScroll.getHeight() : 0;
+            int listH = availH > 160 * dp ? (availH - 110 * dp) : 220 * dp;
+            final ScrollView sv = new ScrollView(c) {
+                @Override
+                public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+                    int a = ev.getActionMasked();
+                    if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    return super.dispatchTouchEvent(ev);
+                }
+            };
+            sv.setVerticalScrollBarEnabled(true);
+            sv.setFadingEdgeLength(12 * dp);
+            sv.setVerticalFadingEdgeEnabled(true);
             LinearLayout list = new LinearLayout(c);
             list.setOrientation(VERTICAL);
+            list.setPadding(2 * dp, 0, 2 * dp, 4 * dp);
+
+            int visPos = 0;
             for (int i = 0; i < editOrder.size(); i++) {
                 final int idx = i;
                 final String tid = editOrder.get(i);
                 String[] def = findTileDef(tid);
                 if (def == null) continue;
                 boolean vis = !editHidden.contains(tid);
+                if (vis && visPos % 8 == 0) {
+                    TextView pgHdr = tv(I18n.tr("Page") + " " + (visPos / 8 + 1), 10.5f, acc(), true);
+                    pgHdr.setPadding(6 * dp, visPos == 0 ? 0 : 8 * dp, 6 * dp, 3 * dp);
+                    list.addView(pgHdr);
+                }
+                if (vis) visPos++;
+
                 LinearLayout row = new LinearLayout(c);
                 row.setOrientation(HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(4 * dp, 2 * dp, 4 * dp, 2 * dp);
-                TextView visBtn = tv(vis ? "✓" : "○", 12, vis ? acc() : MUTED, true);
-                visBtn.setPadding(6 * dp, 2 * dp, 8 * dp, 2 * dp);
+                row.setBackground(VoimaStyle.card(vis ? chipCol() : 0x66121216, 12 * dp));
+                row.setPadding(6 * dp, 5 * dp, 6 * dp, 5 * dp);
+
+                TextView visBtn = tv(vis ? "✓" : "○", 14, vis ? acc() : MUTED, true);
+                visBtn.setGravity(Gravity.CENTER);
+                visBtn.setPadding(8 * dp, 4 * dp, 8 * dp, 4 * dp);
                 visBtn.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    editScrollY = sv.getScrollY();
                     if (editHidden.contains(tid)) editHidden.remove(tid);
                     else if (editHidden.size() < editOrder.size() - 1) editHidden.add(tid);
                     populateBentoGrid();
                 });
-                TextView lbl = tv(I18n.tr(def[2]), 11, vis ? TXT : MUTED, false);
-                TextView up = tv("▲", 11, idx > 0 ? TXT : 0xFF3A3A46, true);
-                up.setPadding(8 * dp, 2 * dp, 8 * dp, 2 * dp);
+
+                TextView lbl = tv(I18n.tr(def[2]), 12, vis ? TXT : MUTED, vis);
+                lbl.setSingleLine(true);
+                lbl.setEllipsize(TextUtils.TruncateAt.END);
+                lbl.setPadding(4 * dp, 4 * dp, 4 * dp, 4 * dp);
+                lbl.setOnClickListener(v -> visBtn.performClick());
+
+                TextView up = tv("▲", 12, idx > 0 ? TXT : 0xFF3A3A46, true);
+                up.setGravity(Gravity.CENTER);
+                up.setPadding(10 * dp, 5 * dp, 10 * dp, 5 * dp);
                 up.setOnClickListener(v -> {
                     if (idx > 0) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        editScrollY = sv.getScrollY();
                         java.util.Collections.swap(editOrder, idx, idx - 1);
                         populateBentoGrid();
                     }
                 });
-                TextView dn = tv("▼", 11, idx < editOrder.size() - 1 ? TXT : 0xFF3A3A46, true);
-                dn.setPadding(6 * dp, 2 * dp, 6 * dp, 2 * dp);
+
+                TextView dn = tv("▼", 12, idx < editOrder.size() - 1 ? TXT : 0xFF3A3A46, true);
+                dn.setGravity(Gravity.CENTER);
+                dn.setPadding(10 * dp, 5 * dp, 10 * dp, 5 * dp);
                 dn.setOnClickListener(v -> {
                     if (idx < editOrder.size() - 1) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        editScrollY = sv.getScrollY();
                         java.util.Collections.swap(editOrder, idx, idx + 1);
                         populateBentoGrid();
                     }
                 });
-                row.addView(visBtn);
+
+                row.addView(visBtn, new LinearLayout.LayoutParams(36 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
                 row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                row.addView(up);
-                row.addView(dn);
-                list.addView(row);
+                row.addView(up, new LinearLayout.LayoutParams(36 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.addView(dn, new LinearLayout.LayoutParams(36 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = 4 * dp;
+                list.addView(row, rlp);
             }
             LinearLayout bar = new LinearLayout(c);
             bar.setOrientation(HORIZONTAL);
-            bar.setPadding(4 * dp, 6 * dp, 4 * dp, 2 * dp);
-            TextView bReset = pillBtn(I18n.tr("Reset"), CARD2, MUTED, BORDER, v -> {
+            bar.setPadding(2 * dp, 6 * dp, 2 * dp, 2 * dp);
+            TextView bReset = pillBtn(I18n.tr("Reset"), chipCol(), MUTED, BORDER, v -> {
+                editScrollY = 0;
                 editHidden.clear();
                 editOrder.clear();
                 for (String s : DEFAULT_PANEL_ORDER.split(",")) {
@@ -966,6 +1084,7 @@ public final class ThorManagerView extends LinearLayout {
                 host.onCommandSilent("SET panel_order " + ord);
                 host.onCommandSilent("SET panel_hidden " + hid);
                 editingTiles = false;
+                editScrollY = 0;
                 populateBentoGrid();
                 if (lastSt != null) {
                     applyBento(lastSt, optCfg());
@@ -976,8 +1095,12 @@ public final class ThorManagerView extends LinearLayout {
             bar.addView(bReset, rlp);
             bar.addView(bDone, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             sv.addView(list);
-            bentoGridWrap.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            bentoGridWrap.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listH));
             bentoGridWrap.addView(bar);
+            final int restoreY = editScrollY;
+            if (restoreY > 0) {
+                sv.post(() -> sv.scrollTo(0, restoreY));
+            }
             return;
         }
 
@@ -1068,13 +1191,21 @@ public final class ThorManagerView extends LinearLayout {
                 break;
             }
             case "hz": {
-                int cap = lastSt != null ? lastSt.optInt("fps_cap", 0) : 0;
-                int next = ThorCore.LOADED ? ThorCore.nextFpsCap(cap) : (cap == 0 ? 60 : (cap == 60 ? 120 : 0));
-                putOptSt("fps_cap", next);
-                if (next == 60 || next == 120) putOptSt("hz", next);
-                putOptCfg("gov_hz", next == 0 ? "1" : "0");
-                applyBento(lastSt, optCfg());
-                host.onCommand("SET_FPS_CAP " + next);
+                if (isAynOn()) {
+                    int cur = lastSt != null ? lastSt.optInt("hz", 120) : 120;
+                    int next = cur <= 60 ? 120 : 60;
+                    putOptSt("hz", next);
+                    applyBento(lastSt, optCfg());
+                    host.onCommand("SET_HZ " + next);
+                } else {
+                    int cap = lastSt != null ? lastSt.optInt("fps_cap", 0) : 0;
+                    int next = ThorCore.LOADED ? ThorCore.nextFpsCap(cap) : (cap == 0 ? 60 : (cap == 60 ? 120 : 0));
+                    putOptSt("fps_cap", next);
+                    if (next == 60 || next == 120) putOptSt("hz", next);
+                    putOptCfg("gov_hz", next == 0 ? "1" : "0");
+                    applyBento(lastSt, optCfg());
+                    host.onCommand("SET_FPS_CAP " + next);
+                }
                 break;
             }
             case "perf": {
@@ -1096,6 +1227,7 @@ public final class ThorManagerView extends LinearLayout {
                 putOptCfg("fan_profile", next);
                 putOptSt("fan_manual", -1);
                 applyBento(lastSt, pcfg);
+                if (fm >= 0) host.onCommandSilent("SET_FAN_MANUAL auto");
                 host.onCommand("SET fan_profile " + next);
                 break;
             }
@@ -1278,16 +1410,17 @@ public final class ThorManagerView extends LinearLayout {
 
         int fm = st.optInt("fan_manual", -1);
         String fp = cfg.optString("fan_profile", "cool");
+        boolean aynOn = isAynOn();
         String fpLbl;
         if (fm >= 0) {
             fpLbl = I18n.tr("Custom") + " " + fm + "%";
         } else switch (fp) {
             case "off": fpLbl = I18n.tr("Off"); break;
             case "quiet": fpLbl = I18n.tr("Quiet"); break;
-            case "balanced": fpLbl = I18n.tr("Balanced"); break;
-            case "cool": fpLbl = I18n.tr("Cool"); break;
+            case "balanced": fpLbl = aynOn ? "Smart" : I18n.tr("Balanced"); break;
+            case "cool": fpLbl = aynOn ? "Sport" : I18n.tr("Cool"); break;
             case "max": fpLbl = I18n.tr("Max"); break;
-            default: fpLbl = I18n.tr("Balanced"); break;
+            default: fpLbl = aynOn ? "Smart" : I18n.tr("Balanced"); break;
         }
         styleBentoTile("fan", fm >= 0 || !"off".equals(fp), fpLbl);
 
@@ -1308,7 +1441,7 @@ public final class ThorManagerView extends LinearLayout {
 
         // Page 1 tiles
         int cap = st.optInt("fps_cap", 0);
-        styleBentoTile("hz", true, cap == 0 ? I18n.tr("Auto Hz") : cap + " FPS");
+        styleBentoTile("hz", true, aynOn ? (hz + " Hz") : (cap == 0 ? I18n.tr("Auto Hz") : cap + " FPS"));
         styleBentoTile("wifi", st.optBoolean("wifi_on", false), "Wi-Fi");
         styleBentoTile("bt", st.optBoolean("bt_on", false), "Bluetooth");
         styleBentoTile("shot", false, I18n.tr("Screenshot"));
@@ -1340,9 +1473,29 @@ public final class ThorManagerView extends LinearLayout {
         }
     }
 
+    private void styleActionBtn(TextView btn, boolean on, String label) {
+        if (btn == null) return;
+        VoimaStyle.setTextIfChanged(btn, label);
+        btn.setBackground(pill(on ? acc() : chipCol(), on ? acc() : BORDER, 10 * dp));
+        btn.setTextColor(on ? onAcc() : TXT);
+    }
+
     private void updateBlankButtons() {
-        styleBentoTile("blk_bot", botBlanked, I18n.tr(botBlanked ? "Wake Bottom" : "Blank Bottom"));
-        styleBentoTile("blk_top", topBlanked, I18n.tr(topBlanked ? "Wake Top" : "Blank Top"));
+        String botLbl = I18n.tr(botBlanked ? "Wake Bottom" : "Blank Bottom");
+        String topLbl = I18n.tr(topBlanked ? "Wake Top" : "Blank Top");
+        styleBentoTile("blk_bot", botBlanked, botLbl);
+        styleBentoTile("blk_top", topBlanked, topLbl);
+        styleActionBtn(btnDispBlkBot, botBlanked, botLbl);
+        styleActionBtn(btnDispBlkTop, topBlanked, topLbl);
+        styleActionBtn(btnQBlkBot, botBlanked, botLbl);
+        styleActionBtn(btnQBlkTop, topBlanked, topLbl);
+    }
+
+    private void updateExtraDimButtons() {
+        String dimLbl = I18n.tr("Extra Dim");
+        styleActionBtn(btnDispDim, extraDimOn, dimLbl);
+        styleActionBtn(btnQDim, extraDimOn, dimLbl);
+        styleTile("dim", extraDimOn);
     }
 
     // ─── DOCK TAB 2: QUICK BRIGHTNESS & VOLUME SLIDERS ────────────────────────
@@ -1361,7 +1514,7 @@ public final class ThorManagerView extends LinearLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lpLbl.rightMargin = 8 * dp;
         hTop.addView(lblBriTop, lpLbl);
-        btnJoinBri = pillBtn(I18n.tr("Join"), CARD2, MUTED, BORDER, v -> {
+        btnJoinBri = pillBtn(I18n.tr("Join"), chipCol(), MUTED, BORDER, v -> {
             joinBri = !joinBri;
             updateJoinPill();
         });
@@ -1422,15 +1575,19 @@ public final class ThorManagerView extends LinearLayout {
         c2.setPadding(12 * dp, 12 * dp, 12 * dp, 12 * dp);
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(HORIZONTAL);
-        row.addView(pillBtn(I18n.tr("Blank Bottom"), CARD2, TXT, BORDER, v -> host.onToggleBlankBot()),
-                weightLp(1f, 0, 8 * dp));
-        row.addView(pillBtn(I18n.tr("Blank Top"), CARD2, TXT, BORDER, v -> host.onToggleBlankTop()),
-                weightLp(1f, 0, 8 * dp));
-        row.addView(pillBtn(I18n.tr("Standby Clock"), CARD2, TXT, BORDER, v -> host.onStandby()),
+        btnQBlkBot = pillBtn(I18n.tr("Blank Bottom"), chipCol(), TXT, BORDER, v -> host.onToggleBlankBot());
+        btnQBlkTop = pillBtn(I18n.tr("Blank Top"), chipCol(), TXT, BORDER, v -> host.onToggleBlankTop());
+        btnQDim = pillBtn(I18n.tr("Extra Dim"), chipCol(), TXT, BORDER, v -> host.onToggleExtraDim());
+        row.addView(btnQBlkBot, weightLp(1f, 0, 6 * dp));
+        row.addView(btnQBlkTop, weightLp(1f, 0, 6 * dp));
+        row.addView(btnQDim, weightLp(1f, 0, 6 * dp));
+        row.addView(pillBtn(I18n.tr("Standby Clock"), chipCol(), TXT, BORDER, v -> host.onStandby()),
                 weightLp(1f, 0, 0));
         c2.addView(row);
         bodyBox.addView(c2, topLp(10 * dp));
         updateJoinPill();
+        updateBlankButtons();
+        updateExtraDimButtons();
     }
 
     private void applyBrightness(JSONObject st) {
@@ -1455,7 +1612,7 @@ public final class ThorManagerView extends LinearLayout {
     private LinearLayout bentoCard() {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(VERTICAL);
-        l.setBackground(VoimaStyle.card(CARD, 24 * dp));
+        l.setBackground(VoimaStyle.card(cardCol(), 24 * dp));
         return l;
     }
 
@@ -1531,29 +1688,29 @@ public final class ThorManagerView extends LinearLayout {
         // Row 5: Quick action strip
         LinearLayout actRow = new LinearLayout(c);
         actRow.setOrientation(HORIZONTAL);
-        btnPause = pillBtn(I18n.tr("Pause"), CARD2, TXT, BORDER, v -> host.onCommand("PAUSE_GAME"));
+        btnPause = pillBtn(I18n.tr("Pause"), chipCol(), TXT, BORDER, v -> host.onCommand("PAUSE_GAME"));
         actRow.addView(btnPause, weightLp(1f, 0, 6 * dp));
         actRow.addView(pillBtn(I18n.tr("Screenshot"), acc(), onAcc(), acc(), v -> host.onCommand("SCREENSHOT")),
                 weightLp(1f, 0, 6 * dp));
-        actRow.addView(pillBtn(I18n.tr("Flush RAM"), CARD2, TXT, BORDER, v -> host.onCommand("ACTION ramboost")),
+        actRow.addView(pillBtn(I18n.tr("Flush RAM"), chipCol(), TXT, BORDER, v -> host.onCommand("ACTION ramboost")),
                 weightLp(1f, 0, 6 * dp));
-        actRow.addView(pillBtn(I18n.tr("Standby"), CARD2, TXT, BORDER, v -> host.onStandby()),
+        actRow.addView(pillBtn(I18n.tr("Standby"), chipCol(), TXT, BORDER, v -> host.onStandby()),
                 weightLp(1f, 0, 0));
         bodyBox.addView(actRow, topLp(6 * dp));
 
         // Row 6: Instant Replay + Save Clip + Shot Mode (Both / Top)
         LinearLayout capRow = new LinearLayout(c);
         capRow.setOrientation(HORIZONTAL);
-        btnReplay = pillBtn(I18n.tr("Replay"), CARD2, TXT, BORDER, v -> {
+        btnReplay = pillBtn(I18n.tr("Replay"), chipCol(), TXT, BORDER, v -> {
             boolean next = !(lastSt != null && lastSt.optBoolean("replay", false));
             putOptSt("replay", next);
             if (lastSt != null) applyMonitor(lastSt, lastLogs);
             host.onCommand("SET_REPLAY " + (next ? "on" : "off"));
         });
         capRow.addView(btnReplay, weightLp(1f, 0, 6 * dp));
-        capRow.addView(pillBtn(I18n.tr("Save Clip"), CARD2, TXT, BORDER, v -> host.onCommand("SAVE_CLIP")),
+        capRow.addView(pillBtn(I18n.tr("Save Clip"), chipCol(), TXT, BORDER, v -> host.onCommand("SAVE_CLIP")),
                 weightLp(1f, 0, 6 * dp));
-        btnShotBoth = pillBtn(I18n.tr("Both screens"), CARD2, TXT, BORDER, v -> {
+        btnShotBoth = pillBtn(I18n.tr("Both screens"), chipCol(), TXT, BORDER, v -> {
             boolean next = !(lastSt == null || lastSt.optBoolean("shot_both", true));
             putOptSt("shot_both", next);
             if (lastSt != null) applyMonitor(lastSt, lastLogs);
@@ -1650,16 +1807,16 @@ public final class ThorManagerView extends LinearLayout {
             lastMonBtnMask = monMask;
             if (btnPause != null) {
                 btnPause.setText(I18n.tr(paused ? "Resume" : "Pause"));
-                btnPause.setBackground(pill(paused ? acc() : CARD2, paused ? acc() : BORDER, 10 * dp));
+                btnPause.setBackground(pill(paused ? acc() : chipCol(), paused ? acc() : BORDER, 10 * dp));
                 btnPause.setTextColor(paused ? onAcc() : TXT);
             }
             if (btnReplay != null) {
-                btnReplay.setBackground(pill(rep ? acc() : CARD2, rep ? acc() : BORDER, 10 * dp));
+                btnReplay.setBackground(pill(rep ? acc() : chipCol(), rep ? acc() : BORDER, 10 * dp));
                 btnReplay.setTextColor(rep ? onAcc() : TXT);
             }
             if (btnShotBoth != null) {
                 btnShotBoth.setText(I18n.tr(both ? "Both screens" : "Top screen"));
-                btnShotBoth.setBackground(pill(both ? acc() : CARD2, both ? acc() : BORDER, 10 * dp));
+                btnShotBoth.setBackground(pill(both ? acc() : chipCol(), both ? acc() : BORDER, 10 * dp));
                 btnShotBoth.setTextColor(both ? onAcc() : TXT);
             }
         }
@@ -1678,25 +1835,39 @@ public final class ThorManagerView extends LinearLayout {
     // ─── TAB 2: PERFORMANCE ───────────────────────────────────────────────────
 
     private void buildPerf() {
+        boolean aynOn = isAynOn();
+        builtEngineMode = aynOn ? "ayn" : "thor";
+
         LinearLayout c1 = card();
-        c1.addView(tv(I18n.tr("Frame Rate Cap"), 13, TXT, true));
-        c1.addView(segRow("fps_cap", new String[][]{
-            {"0", I18n.tr("Auto")},
-            {"30", "30"},
-            {"40", "40"},
-            {"60", "60"},
-            {"120", "120"}
-        }, v -> host.onCommand("SET_FPS_CAP " + v)), topLp(6 * dp));
+        if (!aynOn) {
+            c1.addView(tv(I18n.tr("Frame Rate Cap"), 13, TXT, true));
+            c1.addView(segRow("fps_cap", new String[][]{
+                {"0", I18n.tr("Auto")},
+                {"30", "30"},
+                {"40", "40"},
+                {"60", "60"},
+                {"120", "120"}
+            }, v -> {
+                int cap = parseInt(v, 0);
+                putOptSt("fps_cap", cap);
+                if (cap == 60 || cap == 120) putOptSt("hz", cap);
+                putOptCfg("gov_hz", cap == 0 ? "1" : "0");
+                host.onCommand("SET_FPS_CAP " + v);
+            }), topLp(6 * dp));
+        } else {
+            c1.addView(tv(I18n.tr("AYN Refresh Rate"), 13, TXT, true));
+            c1.addView(segRow("ayn_hz", new String[][]{
+                {"60", "60 Hz"},
+                {"120", "120 Hz"}
+            }, v -> {
+                putOptSt("hz", parseInt(v, 120));
+                host.onCommand("SET_HZ " + v);
+            }), topLp(6 * dp));
+        }
         bodyBox.addView(c1);
 
-        JSONObject pcfg = lastSt != null ? lastSt.optJSONObject("cfg") : null;
-        String emode = pcfg != null ? pcfg.optString("engine_mode", "thor") : "thor";
-        boolean aynOn = "ayn".equals(emode);
-        builtEngineMode = emode;
-        builtPerfStyle = aynOn ? "ayn" : "thor";
-
         LinearLayout c2 = card();
-        c2.addView(tv(I18n.tr("Performance Mode"), 13, TXT, true));
+        c2.addView(tv(I18n.tr(aynOn ? "AYN Thor Performance Mode" : "Performance Mode"), 13, TXT, true));
         if (!aynOn) {
             c2.addView(segRow("perf_mode", new String[][]{
                 {"auto", I18n.tr("Auto")},
@@ -1716,28 +1887,40 @@ public final class ThorManagerView extends LinearLayout {
                 {"auto", I18n.tr("Auto")},
                 {"cool", I18n.tr("Cool")},
                 {"max", I18n.tr("Max")}
-            }, v -> host.onCommand("SET_CPU_MODE " + v)), topLp(4 * dp));
+            }, v -> {
+                putOptSt("cpu_mode", v);
+                host.onCommand("SET_CPU_MODE " + v);
+            }), topLp(4 * dp));
 
             c2.addView(tv("GPU", 12, MUTED, true), topLp(8 * dp));
             c2.addView(segRow("gpu_mode", new String[][]{
                 {"auto", I18n.tr("Auto")},
                 {"cool", I18n.tr("Cool")},
                 {"max", I18n.tr("Max")}
-            }, v -> host.onCommand("SET_GPU_MODE " + v)), topLp(4 * dp));
+            }, v -> {
+                putOptSt("gpu_mode", v);
+                host.onCommand("SET_GPU_MODE " + v);
+            }), topLp(4 * dp));
         } else {
             c2.addView(segRow("perf_mode2", new String[][]{
                 {"standard", I18n.tr("Standard")},
                 {"performance", I18n.tr("Performance")},
                 {"high", I18n.tr("High Perf")}
-            }, v -> host.onCommand("SET_PERF " + v)), topLp(6 * dp));
+            }, v -> {
+                putOptSt("perf_mode", v);
+                host.onCommand("SET_PERF " + v);
+            }), topLp(6 * dp));
         }
         c2.addView(tv(I18n.tr("Render Resolution (Next Launch)"), 12, MUTED, true), topLp(8 * dp));
         c2.addView(segRow("render_res", new String[][]{
             {"1.0", "100%"}, {"0.85", "85%"}, {"0.75", "75%"}, {"0.65", "65%"}, {"0.5", "50%"}
-        }, v -> host.onCommand("SET_RES " + v)), topLp(4 * dp));
+        }, v -> {
+            putOptSt("render_res", v);
+            host.onCommand("SET_RES " + v);
+        }), topLp(4 * dp));
         bodyBox.addView(c2, topLp(8 * dp));
 
-        if (!"ayn".equals(emode)) {
+        if (!aynOn) {
             LinearLayout c3 = card();
             c3.addView(tv(I18n.tr("Autopilot & Tuning"), 13, TXT, true));
             c3.addView(toggleRow("gov", "Autopilot & Thermal Guard", "Keeps clocks under temperature limit", "SET gov "));
@@ -1755,26 +1938,31 @@ public final class ThorManagerView extends LinearLayout {
             selectTab("perf");
             return;
         }
-        int cap = st.optInt("fps_cap", 0);
-        String capSel = "1".equals(cfg.optString("gov_hz", "1")) && cap == 0 ? "0"
-                : (cap > 0 ? String.valueOf(cap) : String.valueOf(st.optInt("hz", 120)));
-        setSeg("fps_cap", capSel);
-        String pm = st.optString("perf_mode", "auto");
-        setSeg("perf_mode", pm);
-        setSeg("perf_mode2", pm);
-        setSeg("cpu_mode", st.optString("cpu_mode", "auto"));
-        setSeg("gpu_mode", st.optString("gpu_mode", "auto"));
+        boolean aynOn = "ayn".equals(emode);
+        if (!aynOn) {
+            int cap = st.optInt("fps_cap", 0);
+            setSeg("fps_cap", cap == 0 ? "0" : String.valueOf(cap));
+            setSeg("perf_mode", st.optString("perf_mode", "auto"));
+            setSeg("cpu_mode", st.optString("cpu_mode", "auto"));
+            setSeg("gpu_mode", st.optString("gpu_mode", "auto"));
+            setSw("gov", "1".equals(cfg.optString("gov", "1")));
+            setSw("launch_boost", "1".equals(cfg.optString("launch_boost", "1")));
+            setSw("game_prio", "1".equals(cfg.optString("game_prio", "1")));
+            setSw("ram_boost", "1".equals(cfg.optString("ram_boost", "1")));
+            setSw("gov_floor", "1".equals(cfg.optString("gov_floor", "0")));
+        } else {
+            setSeg("ayn_hz", st.optInt("hz", 120) <= 60 ? "60" : "120");
+            setSeg("perf_mode2", st.optString("perf_mode", "standard"));
+        }
         setSeg("render_res", st.optString("render_res", "1.0"));
-        setSw("gov", "1".equals(cfg.optString("gov", "1")));
-        setSw("launch_boost", "1".equals(cfg.optString("launch_boost", "1")));
-        setSw("game_prio", "1".equals(cfg.optString("game_prio", "1")));
-        setSw("ram_boost", "1".equals(cfg.optString("ram_boost", "1")));
-        setSw("gov_floor", "1".equals(cfg.optString("gov_floor", "0")));
     }
 
     // ─── TAB 3: DISPLAY ───────────────────────────────────────────────────────
 
     private void buildDisplay() {
+        boolean aynOn = isAynOn();
+        builtEngineMode = aynOn ? "ayn" : "thor";
+
         LinearLayout c1 = card();
         LinearLayout hTop = new LinearLayout(c);
         hTop.setOrientation(HORIZONTAL);
@@ -1786,7 +1974,7 @@ public final class ThorManagerView extends LinearLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lpLbl.rightMargin = 8 * dp;
         hTop.addView(lblBriTop, lpLbl);
-        btnJoinBri = pillBtn(I18n.tr("Join"), CARD2, MUTED, BORDER, v -> {
+        btnJoinBri = pillBtn(I18n.tr("Join"), chipCol(), MUTED, BORDER, v -> {
             joinBri = !joinBri;
             updateJoinPill();
         });
@@ -1832,106 +2020,174 @@ public final class ThorManagerView extends LinearLayout {
 
         LinearLayout c2 = card();
         c2.addView(tv(I18n.tr("Screen Controls"), 13, TXT, true));
-        c2.addView(toggleRow("gov_hz", "Auto Refresh Rate", "60/120 Hz per game (restored on exit)", "SET gov_hz "));
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(HORIZONTAL);
-        row.addView(pillBtn(I18n.tr("Dark Mode"), CARD2, TXT, BORDER, v -> {
+        LinearLayout row1 = new LinearLayout(c);
+        row1.setOrientation(HORIZONTAL);
+        btnDispNight = pillBtn(I18n.tr("Dark Mode"), chipCol(), TXT, BORDER, v -> {
             boolean next = !(lastSys != null && "1".equals(lastSys.optString("night", "1")));
             putOptSys("night", next ? "1" : "0");
+            lastDispNightState = -1;
+            styleActionBtn(btnDispNight, next, I18n.tr("Dark Mode"));
             host.onCommand("SYS_SET night " + (next ? "1" : "0"));
-        }), weightLp(1f, 0, 6 * dp));
-        row.addView(pillBtn(I18n.tr("Blank Bottom"), CARD2, TXT, BORDER, v -> host.onToggleBlankBot()),
-                weightLp(1f, 0, 6 * dp));
-        row.addView(pillBtn(I18n.tr("Blank Top"), CARD2, TXT, BORDER, v -> host.onToggleBlankTop()),
-                weightLp(1f, 0, 6 * dp));
-        row.addView(pillBtn(I18n.tr("Standby Clock"), CARD2, TXT, BORDER, v -> host.onStandby()),
+        });
+        btnDispDim = pillBtn(I18n.tr("Extra Dim"), chipCol(), TXT, BORDER, v -> host.onToggleExtraDim());
+        row1.addView(btnDispNight, weightLp(1f, 0, 6 * dp));
+        row1.addView(btnDispDim, weightLp(1f, 0, 6 * dp));
+        row1.addView(pillBtn(I18n.tr("Standby Clock"), chipCol(), TXT, BORDER, v -> host.onStandby()),
                 weightLp(1f, 0, 0));
-        c2.addView(row, topLp(8 * dp));
-        c2.addView(tv(I18n.tr("Auto Heat Dim"), 12, MUTED, true), topLp(8 * dp));
-        c2.addView(segRow("heat_dim", new String[][]{
-            {"1", I18n.tr("On")}, {"0", I18n.tr("Off")}
-        }, v -> host.onCommand("SET_HEAT_DIM " + v)), topLp(4 * dp));
-        c2.addView(tv(I18n.tr("Adaptive HDR"), 12, MUTED, true), topLp(8 * dp));
-        c2.addView(segRow("hdr", new String[][]{
-            {"off", I18n.tr("Off")}, {"auto", "Auto"}, {"low", I18n.tr("Low")}, {"med", I18n.tr("Med")}, {"high", I18n.tr("High")}
-        }, v -> host.onCommand("SET_HDR " + v)), topLp(4 * dp));
+        c2.addView(row1, topLp(8 * dp));
+
+        LinearLayout row2 = new LinearLayout(c);
+        row2.setOrientation(HORIZONTAL);
+        btnDispBlkBot = pillBtn(I18n.tr("Blank Bottom"), chipCol(), TXT, BORDER, v -> host.onToggleBlankBot());
+        btnDispBlkTop = pillBtn(I18n.tr("Blank Top"), chipCol(), TXT, BORDER, v -> host.onToggleBlankTop());
+        row2.addView(btnDispBlkBot, weightLp(1f, 0, 6 * dp));
+        row2.addView(btnDispBlkTop, weightLp(1f, 0, 6 * dp));
+        row2.addView(pillBtn(I18n.tr("Swap Screens"), chipCol(), TXT, BORDER, v -> host.onCommand("SWAP_SCREENS")),
+                weightLp(1f, 0, 0));
+        c2.addView(row2, topLp(6 * dp));
+
+        if (!aynOn) {
+            c2.addView(toggleRow("gov_hz", "Auto Refresh Rate", "60/120 Hz per game (restored on exit)", "SET gov_hz "), topLp(6 * dp));
+            c2.addView(tv(I18n.tr("Auto Heat Dim"), 12, MUTED, true), topLp(8 * dp));
+            c2.addView(segRow("heat_dim", new String[][]{
+                {"1", I18n.tr("On")}, {"0", I18n.tr("Off")}
+            }, v -> {
+                putOptSt("auto_heat_dim", "1".equals(v));
+                host.onCommand("SET_HEAT_DIM " + v);
+            }), topLp(4 * dp));
+            c2.addView(tv(I18n.tr("Adaptive HDR"), 12, MUTED, true), topLp(8 * dp));
+            c2.addView(segRow("hdr", new String[][]{
+                {"off", I18n.tr("Off")}, {"auto", I18n.tr("Auto")}, {"low", I18n.tr("Low")}, {"med", I18n.tr("Med")}, {"high", I18n.tr("High")}
+            }, v -> {
+                putOptSt("hdr", v);
+                host.onCommand("SET_HDR " + v);
+            }), topLp(4 * dp));
+        } else {
+            c2.addView(toggleRow("sys_ultra_black", "OLED Ultra Black", "Hardware deep-black display enhancement", "SYS_SET ultra_black "), topLp(6 * dp));
+            c2.addView(toggleRow("sys_force_land", "Force Landscape", "Keep apps in landscape orientation", "SYS_SET force_land "));
+            c2.addView(toggleRow("sys_hdmi_close", "Close Screen on Video Out", "Turn off built-in screen during HDMI/DP output", "SYS_SET hdmi_close "));
+        }
         bodyBox.addView(c2, topLp(8 * dp));
 
-        // Saturation (50-160%) + 20 Screen Filters
-        LinearLayout c3 = card();
-        LinearLayout sh = new LinearLayout(c);
-        sh.setOrientation(HORIZONTAL);
-        sh.addView(tv(I18n.tr("Saturation"), 13, TXT, true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lblSat = tv("100%", 13, acc(), true);
-        sh.addView(lblSat);
-        c3.addView(sh);
+        if (!aynOn) {
+            // Saturation (50-160%) + 20 Screen Filters (Thor mode only)
+            LinearLayout c3 = card();
+            LinearLayout sh = new LinearLayout(c);
+            sh.setOrientation(HORIZONTAL);
+            sh.addView(tv(I18n.tr("Saturation"), 13, TXT, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            lblSat = tv("100%", 13, acc(), true);
+            sh.addView(lblSat);
+            c3.addView(sh);
 
-        sbSat = seekBar(50, new SeekCb() {
-            @Override public void onMove(int p, boolean fin) {
-                dragSat = !fin;
-                int sat = 50 + Math.round(p * 110f / 100f);
-                lblSat.setText(sat + "%");
-                sendThrottled("SET_SAT " + sat, fin);
-            }
-        });
-        c3.addView(sbSat, topLp(4 * dp));
+            sbSat = seekBar(50, new SeekCb() {
+                @Override public void onMove(int p, boolean fin) {
+                    dragSat = !fin;
+                    int sat = 50 + Math.round(p * 110f / 100f);
+                    lblSat.setText(sat + "%");
+                    sendThrottled("SET_SAT " + sat, fin);
+                }
+            });
+            c3.addView(sbSat, topLp(4 * dp));
 
-        c3.addView(tv(I18n.tr("Screen Filters"), 13, TXT, true), topLp(8 * dp));
-        Map<String, TextView> fltMap = new LinkedHashMap<>();
-        for (int r = 0; r < FILTERS.length; r += 5) {
-            LinearLayout fRow = new LinearLayout(c);
-            fRow.setOrientation(HORIZONTAL);
-            for (int k = 0; k < 5 && r + k < FILTERS.length; k++) {
-                final String fid = FILTERS[r + k][0];
-                TextView fb = pillBtn(I18n.tr(FILTERS[r + k][1]), CARD2, TXT, BORDER, v -> {
-                    setSeg("filter", fid);
-                    host.onFilterPattern(fid);
-                    host.onCommand("SET_FILTER " + fid);
-                });
-                fb.setTextSize(11);
-                fb.setPadding(4 * dp, 7 * dp, 4 * dp, 7 * dp);
-                fRow.addView(fb, weightLp(1f, 0, k < 4 ? 5 * dp : 0));
-                fltMap.put(fid, fb);
+            c3.addView(tv(I18n.tr("Screen Filters"), 13, TXT, true), topLp(8 * dp));
+            Map<String, TextView> fltMap = new LinkedHashMap<>();
+            for (int r = 0; r < FILTERS.length; r += 5) {
+                LinearLayout fRow = new LinearLayout(c);
+                fRow.setOrientation(HORIZONTAL);
+                for (int k = 0; k < 5 && r + k < FILTERS.length; k++) {
+                    final String fid = FILTERS[r + k][0];
+                    TextView fb = pillBtn(I18n.tr(FILTERS[r + k][1]), chipCol(), TXT, BORDER, v -> {
+                        setSeg("filter", fid);
+                        putOptSt("filter", fid);
+                        host.onFilterPattern(fid);
+                        host.onCommand("SET_FILTER " + fid);
+                    });
+                    fb.setTextSize(11);
+                    fb.setPadding(4 * dp, 7 * dp, 4 * dp, 7 * dp);
+                    fRow.addView(fb, weightLp(1f, 0, k < 4 ? 5 * dp : 0));
+                    fltMap.put(fid, fb);
+                }
+                c3.addView(fRow, topLp(5 * dp));
             }
-            c3.addView(fRow, topLp(5 * dp));
+            segGroups.put("filter", fltMap);
+            bodyBox.addView(c3, topLp(8 * dp));
         }
-        segGroups.put("filter", fltMap);
-        bodyBox.addView(c3, topLp(8 * dp));
         updateJoinPill();
+        updateBlankButtons();
+        updateExtraDimButtons();
     }
 
     private void updateJoinPill() {
         if (btnJoinBri == null) return;
-        btnJoinBri.setBackground(pill(joinBri ? acc() : CARD2, joinBri ? acc() : BORDER, 12 * dp));
+        btnJoinBri.setBackground(pill(joinBri ? acc() : chipCol(), joinBri ? acc() : BORDER, 12 * dp));
         btnJoinBri.setTextColor(joinBri ? onAcc() : MUTED);
     }
 
     private void applyDisplay(JSONObject st, JSONObject cfg) {
+        String emode = cfg.optString("engine_mode", "thor");
+        if (!emode.equals(builtEngineMode)) {
+            selectTab("display");
+            return;
+        }
         if (sbBriTop != null && !dragBriTop) {
             int p = clamp(st.optInt("bri_top", 50), 0, 100);
-            sbBriTop.setProgress(p);
-            lblBriTop.setText(p + "%");
+            if (sbBriTop.getProgress() != p) sbBriTop.setProgress(p);
+            VoimaStyle.setTextIfChanged(lblBriTop, p + "%");
         }
         if (sbBriBot != null && !dragBriBot) {
             int p = clamp(st.optInt("bri_bot", 50), 0, 100);
-            sbBriBot.setProgress(p);
-            lblBriBot.setText(p + "%");
+            if (sbBriBot.getProgress() != p) sbBriBot.setProgress(p);
+            VoimaStyle.setTextIfChanged(lblBriBot, p + "%");
         }
-        if (sbSat != null && !dragSat) {
-            int sat = clamp(st.optInt("sat", 100), 50, 160);
-            sbSat.setProgress(Math.round((sat - 50) * 100f / 110f));
-            lblSat.setText(sat + "%");
+        if (btnDispNight != null && lastSys != null) {
+            boolean dark = "1".equals(lastSys.optString("night", "1"));
+            int sig = (dark ? 1 : 0) | ((acc() & 0xFFFFFF) << 2);
+            if (sig != lastDispNightState) {
+                lastDispNightState = sig;
+                styleActionBtn(btnDispNight, dark, I18n.tr("Dark Mode"));
+            }
         }
-        setSeg("filter", st.optString("filter", "off"));
-        setSw("gov_hz", "1".equals(cfg.optString("gov_hz", "1")));
-        setSeg("heat_dim", st.optBoolean("auto_heat_dim", true) ? "1" : "0");
-        setSeg("hdr", st.optString("hdr", "off"));
+        if (!"ayn".equals(emode)) {
+            if (sbSat != null && !dragSat) {
+                int sat = clamp(st.optInt("sat", 100), 50, 160);
+                int prog = Math.round((sat - 50) * 100f / 110f);
+                if (sbSat.getProgress() != prog) sbSat.setProgress(prog);
+                VoimaStyle.setTextIfChanged(lblSat, sat + "%");
+            }
+            setSeg("filter", st.optString("filter", "off"));
+            setSw("gov_hz", "1".equals(cfg.optString("gov_hz", "1")));
+            setSeg("heat_dim", st.optBoolean("auto_heat_dim", true) ? "1" : "0");
+            setSeg("hdr", st.optString("hdr", "off"));
+        } else if (lastSys != null) {
+            setSw("sys_ultra_black", "1".equals(lastSys.optString("ultra_black", "0")));
+            setSw("sys_force_land", "1".equals(lastSys.optString("force_land", "1")));
+            setSw("sys_hdmi_close", "1".equals(lastSys.optString("hdmi_close", "1")));
+        }
     }
 
     // ─── TAB 4: LIGHTS ────────────────────────────────────────────────────────
 
+    private static String ledModeLabel(String mode) {
+        switch (mode) {
+            case "system": return I18n.tr("System");
+            case "off": return I18n.tr("Off");
+            case "static": return I18n.tr("Static");
+            case "breath": return I18n.tr("Breath");
+            case "rainbow": return I18n.tr("Rainbow");
+            case "cycle": return I18n.tr("Cycle");
+            case "ambient": return I18n.tr("Ambient");
+            case "temp": return I18n.tr("Temp");
+            case "battery": return I18n.tr("Battery");
+            case "fps": return "FPS";
+            default: return mode;
+        }
+    }
+
     private void buildLights() {
+        boolean aynOn = isAynOn();
+        builtEngineMode = aynOn ? "ayn" : "thor";
+
         LinearLayout c1 = card();
         LinearLayout top = new LinearLayout(c);
         top.setOrientation(HORIZONTAL);
@@ -1953,7 +2209,7 @@ public final class ThorManagerView extends LinearLayout {
             putOptCfg("led_mode", v);
             host.onCommand("SET led_mode " + v);
         };
-        if (isAynOn()) {
+        if (aynOn) {
             c1.addView(segRow("led_mode", new String[][]{
                 {"system", I18n.tr("System")},
                 {"off", I18n.tr("Off")},
@@ -1979,18 +2235,18 @@ public final class ThorManagerView extends LinearLayout {
         }, pickLedMode), topLp(6 * dp));
         bodyBox.addView(c1);
 
-        // Swatches + Custom RGB/Hue Picker + Brightness
+        // Swatches + Custom RGB/Hue Picker + Link + Brightness
         LinearLayout c2 = card();
         LinearLayout cHdr = new LinearLayout(c);
         cHdr.setOrientation(HORIZONTAL);
         cHdr.setGravity(Gravity.CENTER_VERTICAL);
         cHdr.addView(tv(I18n.tr("Preset Color"), 12, TXT, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        btnCustomCol = pillBtn(I18n.tr("Custom Color"), showCustomPicker ? acc() : CARD2,
+        btnCustomCol = pillBtn(I18n.tr("Custom Color"), showCustomPicker ? acc() : chipCol(),
                 showCustomPicker ? onAcc() : TXT, showCustomPicker ? acc() : BORDER, v -> {
             showCustomPicker = !showCustomPicker;
             if (customPicker != null) customPicker.setVisibility(showCustomPicker ? VISIBLE : GONE);
-            btnCustomCol.setBackground(pill(showCustomPicker ? acc() : CARD2, showCustomPicker ? acc() : BORDER, 10 * dp));
+            btnCustomCol.setBackground(pill(showCustomPicker ? acc() : chipCol(), showCustomPicker ? acc() : BORDER, 10 * dp));
             btnCustomCol.setTextColor(showCustomPicker ? onAcc() : TXT);
         });
         btnCustomCol.setPadding(10 * dp, 5 * dp, 10 * dp, 5 * dp);
@@ -2006,7 +2262,7 @@ public final class ThorManagerView extends LinearLayout {
             LinearLayout slot = new LinearLayout(c);
             slot.setGravity(Gravity.CENTER);
             View dot = new View(c);
-            dot.setBackground(circle(col, BORDER));
+            dot.setBackground(VoimaStyle.circleRing(col, VoimaStyle.BORDER, 1));
             dot.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 if (customPicker != null) customPicker.setHex(hex);
@@ -2015,20 +2271,24 @@ public final class ThorManagerView extends LinearLayout {
                     putOptCfg("led_link", "1");
                     putOptCfg("led_c1", hex);
                     putOptCfg("led_c2", hex);
+                    setSw("led_link", true);
                     host.onCommandSilent("SET led_link 1");
                     host.onCommandSilent("SET led_c1 " + hex);
                     host.onCommandSilent("SET led_c2 " + hex);
                 } else {
                     if ("led_c2".equals(slotKey)) {
                         putOptCfg("led_link", "0");
+                        setSw("led_link", false);
                         host.onCommandSilent("SET led_link 0");
                     }
                     putOptCfg(slotKey, hex);
                     host.onCommandSilent("SET " + slotKey + " " + hex);
                 }
+                lastSwatchHex = hex;
                 for (Map.Entry<String, View> e : swatchViews.entrySet()) {
                     int cCol = 0xFF000000 | Integer.parseInt(e.getKey(), 16);
-                    e.getValue().setBackground(circle(cCol, e.getKey().equals(hex) ? WHITE : BORDER));
+                    boolean sel = e.getKey().equals(hex);
+                    e.getValue().setBackground(VoimaStyle.circleRing(cCol, sel ? WHITE : VoimaStyle.BORDER, sel ? 3 * dp : 1));
                 }
                 String m = optCfg().optString("led_mode", "static");
                 if ("system".equals(m) || "off".equals(m)) {
@@ -2056,12 +2316,14 @@ public final class ThorManagerView extends LinearLayout {
                         putOptCfg("led_link", "1");
                         putOptCfg("led_c1", hex6);
                         putOptCfg("led_c2", hex6);
+                        setSw("led_link", true);
                         host.onCommandSilent("SET led_link 1");
                         host.onCommandSilent("SET led_c1 " + hex6);
                         host.onCommandSilent("SET led_c2 " + hex6);
                     } else {
                         if ("led_c2".equals(slotKey)) {
                             putOptCfg("led_link", "0");
+                            setSw("led_link", false);
                             host.onCommandSilent("SET led_link 0");
                         }
                         putOptCfg(slotKey, hex6);
@@ -2079,13 +2341,16 @@ public final class ThorManagerView extends LinearLayout {
         customPicker.setVisibility(showCustomPicker ? VISIBLE : GONE);
         c2.addView(customPicker, topLp(8 * dp));
 
+        c2.addView(toggleRow("led_link", "Same Color Both Sticks",
+                "Off lets right stick run opposite phase in Rainbow", "SET led_link "), topLp(6 * dp));
+
         LinearLayout bHdr = new LinearLayout(c);
         bHdr.setOrientation(HORIZONTAL);
         bHdr.addView(tv(I18n.tr("Brightness (%)"), 12, TXT, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         lblLedBri = tv("40%", 12, acc(), true);
         bHdr.addView(lblLedBri);
-        c2.addView(bHdr, topLp(10 * dp));
+        c2.addView(bHdr, topLp(8 * dp));
 
         sbLedBri = seekBar(40, new SeekCb() {
             @Override public void onMove(int p, boolean fin) {
@@ -2099,6 +2364,12 @@ public final class ThorManagerView extends LinearLayout {
     }
 
     private void applyLights(JSONObject st, JSONObject cfg) {
+        String emode = cfg.optString("engine_mode", "thor");
+        if (!emode.equals(builtEngineMode)) {
+            selectTab("lights");
+            return;
+        }
+        String mode = cfg.optString("led_mode", "ambient");
         if (ledPrev != null) {
             String led = st.optString("led", "");
             ledPrev.setLedString(led);
@@ -2106,11 +2377,11 @@ public final class ThorManagerView extends LinearLayout {
             if (!led.isEmpty() && !"off".equalsIgnoreCase(led) && !"system".equalsIgnoreCase(led)) {
                 ledSuffix = " · #" + led.replace(",", " / #");
             }
-            VoimaStyle.setTextIfChanged(tvLedInfo, cfg.optString("led_mode", "ambient").toUpperCase(Locale.US) + ledSuffix);
+            VoimaStyle.setTextIfChanged(tvLedInfo, ledModeLabel(mode) + ledSuffix);
         }
-        String mode = cfg.optString("led_mode", "ambient");
         setSeg("led_mode", mode);
         setSeg("led_mode2", mode);
+        setSw("led_link", !"0".equals(cfg.optString("led_link", "1")));
 
         String c1 = cfg.optString("led_c1", "ff8a33").toLowerCase(Locale.US);
         if (!c1.equals(lastSwatchHex)) {
@@ -2131,65 +2402,160 @@ public final class ThorManagerView extends LinearLayout {
     // ─── TAB 5: CONTROLS ──────────────────────────────────────────────────────
 
     private void buildControls() {
-        LinearLayout c1 = card();
-        c1.addView(tv(I18n.tr("Button layout"), 13, TXT, true));
-        c1.addView(segRow("pad", new String[][]{
-            {"auto", I18n.tr("Auto")},
-            {"xbox", "Xbox / PS5"},
-            {"nintendo", "Nintendo"},
-            {"off", I18n.tr("Off")}
-        }, v -> host.onCommand("SET_PAD " + v)), topLp(6 * dp));
-        bodyBox.addView(c1);
+        boolean aynOn = isAynOn();
+        builtEngineMode = aynOn ? "ayn" : "thor";
 
-        LinearLayout c2 = card();
-        c2.addView(tv(I18n.tr("Crosshair"), 13, TXT, true));
-        c2.addView(segRow("xhair", new String[][]{
-            {"off", I18n.tr("Off")},
-            {"dot", I18n.tr("Dot")},
-            {"cross", I18n.tr("Cross")},
-            {"circle", I18n.tr("Circle")}
-        }, v -> {
-            crosshairMode = v;
-            setSeg("xhair", v);
-            host.onCrosshair(v);
-            host.onCommandSilent("SET_CROSSHAIR " + v);
-        }), topLp(6 * dp));
-        c2.addView(tv(I18n.tr("Gyro Aim"), 13, TXT, true), topLp(10 * dp));
-        c2.addView(segRow("gyro", new String[][]{
-            {"off", I18n.tr("Off")},
-            {"low", I18n.tr("Low")},
-            {"med", I18n.tr("Med")},
-            {"high", I18n.tr("High")}
-        }, v -> host.onCommand("SET_GYRO " + v)), topLp(6 * dp));
-        c2.addView(tv(I18n.tr("Turbo (~12 Hz)"), 13, TXT, true), topLp(10 * dp));
-        c2.addView(segRow("turbo", new String[][]{
-            {"off", I18n.tr("Off")},
-            {"A", "A"},
-            {"B", "B"},
-            {"X", "X"},
-            {"Y", "Y"},
-            {"L1,R1", "L1/R1"}
-        }, v -> host.onCommand("SET_TURBO " + v)), topLp(6 * dp));
-        bodyBox.addView(c2, topLp(8 * dp));
+        if (!aynOn) {
+            LinearLayout c1 = card();
+            c1.addView(tv(I18n.tr("Button layout"), 13, TXT, true));
+            c1.addView(segRow("pad", new String[][]{
+                {"auto", I18n.tr("Auto")},
+                {"xbox", "Xbox / PS5"},
+                {"nintendo", "Nintendo"},
+                {"off", I18n.tr("Off")}
+            }, v -> {
+                int code = "xbox".equals(v) ? 0 : ("nintendo".equals(v) ? 1 : ("off".equals(v) ? 2 : -1));
+                putOptSt("pad_ovr", code);
+                host.onCommand("SET_PAD " + v);
+            }), topLp(6 * dp));
+            bodyBox.addView(c1);
 
-        LinearLayout c3 = card();
-        c3.addView(tv(I18n.tr("Keyboard & AYN Button"), 13, TXT, true));
-        c3.addView(toggleRow("bottom_keys", "Thor Keys RS (Bottom-Screen IME)",
-                "0 px top keyboard, full OLED keyboard on Display 4", "SET bottom_keys "));
-        c3.addView(toggleRow("ayn_dash", "AYN Button → Thor Manager",
-                "Press physical AYN button to toggle Display 4 panel", "SET ayn_dash "));
-        bodyBox.addView(c3, topLp(8 * dp));
+            LinearLayout c2 = card();
+            c2.addView(tv(I18n.tr("Crosshair"), 13, TXT, true));
+            c2.addView(segRow("xhair", new String[][]{
+                {"off", I18n.tr("Off")},
+                {"dot", I18n.tr("Dot")},
+                {"cross", I18n.tr("Cross")},
+                {"circle", I18n.tr("Circle")}
+            }, v -> {
+                crosshairMode = v;
+                setSeg("xhair", v);
+                host.onCrosshair(v);
+                host.onCommandSilent("SET_CROSSHAIR " + v);
+            }), topLp(6 * dp));
+            c2.addView(tv(I18n.tr("Gyro Aim"), 13, TXT, true), topLp(10 * dp));
+            c2.addView(segRow("gyro", new String[][]{
+                {"off", I18n.tr("Off")},
+                {"low", I18n.tr("Low")},
+                {"med", I18n.tr("Med")},
+                {"high", I18n.tr("High")}
+            }, v -> {
+                putOptSt("gyro", v);
+                host.onCommand("SET_GYRO " + v);
+            }), topLp(6 * dp));
+            c2.addView(toggleRow("gyro_l2", "Gyro L2 Hold", "Only aim with gyro while holding L2", "SET_GYRO_L2 "), topLp(4 * dp));
+            c2.addView(tv(I18n.tr("Turbo (~12 Hz)"), 13, TXT, true), topLp(8 * dp));
+            c2.addView(segRow("turbo", new String[][]{
+                {"off", I18n.tr("Off")},
+                {"A", "A"},
+                {"B", "B"},
+                {"X", "X"},
+                {"Y", "Y"},
+                {"L1,R1", "L1/R1"}
+            }, v -> {
+                putOptSt("turbo", "off".equals(v) ? "" : v);
+                host.onCommand("SET_TURBO " + v);
+            }), topLp(6 * dp));
+            bodyBox.addView(c2, topLp(8 * dp));
+
+            LinearLayout c3 = card();
+            c3.addView(tv(I18n.tr("Keyboard & AYN Button"), 13, TXT, true));
+            c3.addView(toggleRow("bottom_keys", "Thor Keys RS (Bottom-Screen IME)",
+                    "0 px top keyboard, full OLED keyboard on Display 4", "SET bottom_keys "));
+            c3.addView(toggleRow("ayn_dash", "AYN Button → Thor Manager",
+                    "On: Thor Manager RS · Off: Stock AYN Control Center", "SET ayn_dash "));
+            bodyBox.addView(c3, topLp(8 * dp));
+        } else {
+            LinearLayout c1 = card();
+            c1.addView(tv(I18n.tr("AYN Thor Stock Controls"), 13, TXT, true));
+            c1.addView(tv(I18n.tr("Focus Lock"), 12, MUTED, true), topLp(8 * dp));
+            c1.addView(segRow("focus_lock", new String[][]{
+                {"0", I18n.tr("Auto")},
+                {"1", I18n.tr("Top")},
+                {"2", I18n.tr("Bottom")}
+            }, v -> {
+                int fm = parseInt(v, 0);
+                putOptSys("focus_lock", v);
+                putOptSt("focus_lock_mode", fm);
+                putOptSt("focus_lock", fm != 0);
+                host.onCommand("SYS_SET focus_lock " + v);
+            }), topLp(4 * dp));
+            c1.addView(tv(I18n.tr("L2/R2 Trigger Mode"), 12, MUTED, true), topLp(8 * dp));
+            c1.addView(segRow("trigger_mode", new String[][]{
+                {"0", I18n.tr("Analog")},
+                {"1", I18n.tr("Digital")},
+                {"2", I18n.tr("Both")}
+            }, v -> {
+                putOptSys("trigger_mode", v);
+                host.onCommand("SYS_SET trigger_mode " + v);
+            }), topLp(4 * dp));
+            c1.addView(tv(I18n.tr("Button layout"), 12, MUTED, true), topLp(8 * dp));
+            c1.addView(segRow("pad", new String[][]{
+                {"xbox", "Xbox / PS5"},
+                {"nintendo", "Nintendo"}
+            }, v -> {
+                putOptSt("pad_ovr", "nintendo".equals(v) ? 1 : 0);
+                host.onCommand("SET_PAD " + v);
+            }), topLp(4 * dp));
+            bodyBox.addView(c1);
+
+            LinearLayout c2 = card();
+            c2.addView(tv(I18n.tr("AYN Hardware & System"), 13, TXT, true));
+            c2.addView(toggleRow("sys_syskey_focus", "Home & Back Focus Lock",
+                    "Keep Home and Back buttons locked to the focused screen", "SYS_SET syskey_focus_lock "));
+            c2.addView(toggleRow("sys_haptic", "Vibration",
+                    "System vibration & controller feedback", "SYS_SET haptic "));
+            c2.addView(toggleRow("sys_pad_mouse", "Gamepad to Mouse",
+                    "Use left stick as system mouse pointer", "SYS_SET pad_mouse "));
+            c2.addView(toggleRow("sys_key_adapter", "Key Adapter",
+                    "Enable AYN built-in key mapping layer", "SYS_SET key_adapter "));
+            c2.addView(toggleRow("sys_floating_icon", "AYN Floating Sidebar",
+                    "Show or hide AYN Game Assistant floating handle", "SYS_SET floating_icon "));
+            c2.addView(toggleRow("sys_ayn_ime_bot", "AYN Bottom-Screen Keyboard",
+                    "Show system keyboard on Display 4 when Thor Keys is off", "SYS_SET ayn_ime_bot "));
+            c2.addView(toggleRow("sys_home_guard", "Prevent Accidental Home",
+                    "Require double press on Home inside apps", "SYS_SET home_guard "));
+            c2.addView(toggleRow("ayn_dash", "AYN Button → Thor Manager",
+                    "On: Thor Manager RS · Off: Stock AYN Control Center", "SET ayn_dash "));
+            bodyBox.addView(c2, topLp(8 * dp));
+        }
     }
 
     private void applyControls(JSONObject st, JSONObject cfg) {
+        String emode = cfg.optString("engine_mode", "thor");
+        if (!emode.equals(builtEngineMode)) {
+            selectTab("controls");
+            return;
+        }
         int po = st.optInt("pad_ovr", -1);
-        String pKey = po < 0 ? "auto" : (po == 1 ? "nintendo" : po == 2 ? "off" : "xbox");
-        setSeg("pad", pKey);
-        setSeg("xhair", crosshairMode);
-        setSeg("gyro", st.optString("gyro", "off"));
-        String tb = st.optString("turbo", "");
-        setSeg("turbo", tb.isEmpty() ? "off" : tb);
-        setSw("bottom_keys", "1".equals(cfg.optString("bottom_keys", "1")));
+        if (!"ayn".equals(emode)) {
+            String pKey = po < 0 ? "auto" : (po == 1 ? "nintendo" : po == 2 ? "off" : "xbox");
+            setSeg("pad", pKey);
+            setSeg("xhair", crosshairMode);
+            setSeg("gyro", st.optString("gyro", "off"));
+            setSw("gyro_l2", st.optBoolean("gyro_l2", false));
+            String tb = st.optString("turbo", "");
+            setSeg("turbo", tb.isEmpty() ? "off" : tb);
+            setSw("bottom_keys", "1".equals(cfg.optString("bottom_keys", "1")));
+        } else {
+            String flVal = lastSys != null ? lastSys.optString("focus_lock", "")
+                    : String.valueOf(st.optInt("focus_lock_mode", 0));
+            if (flVal.isEmpty()) flVal = String.valueOf(st.optInt("focus_lock_mode", 0));
+            setSeg("focus_lock", flVal);
+            setSeg("pad", po == 1 ? "nintendo" : "xbox");
+            if (lastSys != null) {
+                setSeg("trigger_mode", lastSys.optString("trigger_mode", "2"));
+                setSw("sys_syskey_focus", "1".equals(lastSys.optString("syskey_focus_lock", "0")));
+                setSw("sys_haptic", "1".equals(lastSys.optString("haptic", st.optBoolean("vib_on", true) ? "1" : "0")));
+                setSw("sys_pad_mouse", "1".equals(lastSys.optString("pad_mouse", "0")));
+                setSw("sys_key_adapter", "1".equals(lastSys.optString("key_adapter", "1")));
+                setSw("sys_floating_icon", "1".equals(lastSys.optString("floating_icon", "1")));
+                setSw("sys_ayn_ime_bot", "1".equals(lastSys.optString("ayn_ime_bot", "1")));
+                setSw("sys_home_guard", "1".equals(lastSys.optString("home_guard", "0")));
+            } else {
+                setSw("sys_haptic", st.optBoolean("vib_on", true));
+            }
+        }
         setSw("ayn_dash", "1".equals(cfg.optString("ayn_dash", "1")));
     }
 
@@ -2227,7 +2593,10 @@ public final class ThorManagerView extends LinearLayout {
             {"bass", I18n.tr("Bass +4")},
             {"voice", I18n.tr("Voice")},
             {"night", I18n.tr("Night")}
-        }, v -> host.onCommand("DSP_PRESET " + v)), topLp(6 * dp));
+        }, v -> {
+            putOptSt("dsp_preset", v);
+            host.onCommand("DSP_PRESET " + v);
+        }), topLp(6 * dp));
         bodyBox.addView(c2, topLp(8 * dp));
 
         LinearLayout c3 = card();
@@ -2240,8 +2609,8 @@ public final class ThorManagerView extends LinearLayout {
             int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             int cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             int pct = Math.round(cur * 100f / max);
-            sbVol.setProgress(pct);
-            lblVol.setText(pct + "%");
+            if (sbVol.getProgress() != pct) sbVol.setProgress(pct);
+            VoimaStyle.setTextIfChanged(lblVol, pct + "%");
         }
         setSw("speaker", "1".equals(cfg.optString("speaker", "1")));
         setSeg("dsp", st.optString("dsp_preset", "std"));
@@ -2251,29 +2620,58 @@ public final class ThorManagerView extends LinearLayout {
     // ─── TAB 7: POWER ─────────────────────────────────────────────────────────
 
     private void buildPower() {
+        boolean aynOn = isAynOn();
+        builtEngineMode = aynOn ? "ayn" : "thor";
+
         LinearLayout c1 = card();
-        c1.addView(tv(I18n.tr("Fan Profile"), 13, TXT, true));
-        c1.addView(toggleRow("gov_fan", "Auto Fan PWM",
-                "On = Thor Rust PWM, Off = AYN Stock Fan", "SET gov_fan "));
-        c1.addView(segRow("fan_prof", new String[][]{
-            {"off", I18n.tr("Off")},
-            {"quiet", I18n.tr("Quiet")},
-            {"balanced", "Smart"},
-            {"cool", "Sport"},
-            {"max", I18n.tr("Max")}
-        }, v -> host.onCommand("SET fan_profile " + v)), topLp(6 * dp));
+        if (!aynOn) {
+            c1.addView(tv(I18n.tr("Fan Profile"), 13, TXT, true));
+            c1.addView(toggleRow("gov_fan", "Auto Fan PWM",
+                    "Smooth Rust PWM curve (fan_mode=6)", "SET gov_fan "));
+            c1.addView(segRow("fan_prof", new String[][]{
+                {"off", I18n.tr("Off")},
+                {"quiet", I18n.tr("Quiet")},
+                {"balanced", I18n.tr("Balanced")},
+                {"cool", I18n.tr("Cool")},
+                {"max", I18n.tr("Max")}
+            }, v -> {
+                putOptCfg("fan_profile", v);
+                putOptSt("fan_manual", -1);
+                applyPower(lastSt, optCfg());
+                host.onCommand("SET fan_profile " + v);
+            }), topLp(6 * dp));
+        } else {
+            c1.addView(tv(I18n.tr("AYN Hardware Fan"), 13, TXT, true));
+            c1.addView(tv(I18n.tr("Native AYN hardware fan control"), 11, MUTED, false), topLp(2 * dp));
+            c1.addView(segRow("fan_prof", new String[][]{
+                {"off", I18n.tr("Off")},
+                {"quiet", I18n.tr("Quiet")},
+                {"balanced", "Smart"},
+                {"cool", "Sport"},
+                {"max", I18n.tr("Max")}
+            }, v -> {
+                putOptCfg("fan_profile", v);
+                putOptSt("fan_manual", -1);
+                applyPower(lastSt, optCfg());
+                host.onCommand("SET fan_profile " + v);
+            }), topLp(6 * dp));
+        }
 
         LinearLayout fh = new LinearLayout(c);
         fh.setOrientation(HORIZONTAL);
         fh.setGravity(Gravity.CENTER_VERTICAL);
         fh.addView(tv(I18n.tr("Manual Fan"), 12, TXT, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lblFan = tv("Auto", 12, acc(), true);
+        lblFan = tv(I18n.tr("Auto"), 12, acc(), true);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.rightMargin = 8 * dp;
         fh.addView(lblFan, flp);
-        btnFanAuto = pillBtn(I18n.tr("Auto"), acc(), onAcc(), acc(), v -> host.onCommand("SET_FAN_MANUAL auto"));
+        btnFanAuto = pillBtn(I18n.tr("Auto"), acc(), onAcc(), acc(), v -> {
+            putOptSt("fan_manual", -1);
+            applyPower(lastSt, optCfg());
+            host.onCommand("SET_FAN_MANUAL auto");
+        });
         btnFanAuto.setPadding(10 * dp, 4 * dp, 10 * dp, 4 * dp);
         fh.addView(btnFanAuto);
         c1.addView(fh, topLp(10 * dp));
@@ -2282,65 +2680,106 @@ public final class ThorManagerView extends LinearLayout {
             @Override public void onMove(int p, boolean fin) {
                 dragFan = !fin;
                 lblFan.setText(I18n.tr("Manual") + " " + p + "%");
+                if (fin) {
+                    putOptSt("fan_manual", p);
+                    setSeg("fan_prof", "");
+                }
                 sendThrottled("SET_FAN_MANUAL " + p, fin);
             }
         });
         c1.addView(sbFan, topLp(4 * dp));
         bodyBox.addView(c1);
 
-        LinearLayout c2 = card();
-        LinearLayout ph = new LinearLayout(c);
-        ph.setOrientation(HORIZONTAL);
-        ph.addView(tv(I18n.tr("Power Limit"), 13, TXT, true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lblPower = tv(I18n.tr("Off"), 13, acc(), true);
-        ph.addView(lblPower);
-        c2.addView(ph);
+        if (!aynOn) {
+            LinearLayout c2 = card();
+            LinearLayout ph = new LinearLayout(c);
+            ph.setOrientation(HORIZONTAL);
+            ph.addView(tv(I18n.tr("Power Limit"), 13, TXT, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            lblPower = tv(I18n.tr("Off"), 13, acc(), true);
+            ph.addView(lblPower);
+            c2.addView(ph);
 
-        sbPower = seekBar(0, new SeekCb() {
-            @Override public void onMove(int p, boolean fin) {
-                dragPower = !fin;
-                int w = p < 8 ? 0 : (3 + Math.round((p - 8) * 12f / 92f));
-                lblPower.setText(w == 0 ? I18n.tr("Off") : (w + " W"));
-                sendThrottled("SET_POWER_LIMIT " + w, fin);
-            }
-        });
-        c2.addView(sbPower, topLp(4 * dp));
+            sbPower = seekBar(0, new SeekCb() {
+                @Override public void onMove(int p, boolean fin) {
+                    dragPower = !fin;
+                    int w = p < 8 ? 0 : (3 + Math.round((p - 8) * 12f / 92f));
+                    lblPower.setText(w == 0 ? I18n.tr("Off") : (w + " W"));
+                    if (fin) putOptSt("power_limit_w", w);
+                    sendThrottled("SET_POWER_LIMIT " + w, fin);
+                }
+            });
+            c2.addView(sbPower, topLp(4 * dp));
 
-        c2.addView(tv(I18n.tr("Temperature Limit (°C)"), 13, TXT, true), topLp(8 * dp));
-        c2.addView(segRow("tlim", new String[][]{
-            {"65", "65°"}, {"70", "70°"}, {"75", "75°"}, {"80", "80°"}, {"85", "85°"}
-        }, v -> host.onCommand("SET temp_limit " + v)), topLp(6 * dp));
-        bodyBox.addView(c2, topLp(8 * dp));
+            c2.addView(tv(I18n.tr("Temperature Limit (°C)"), 13, TXT, true), topLp(8 * dp));
+            c2.addView(segRow("tlim", new String[][]{
+                {"65", "65°"}, {"70", "70°"}, {"75", "75°"}, {"80", "80°"}, {"85", "85°"}
+            }, v -> {
+                putOptCfg("temp_limit", v);
+                host.onCommand("SET temp_limit " + v);
+            }), topLp(6 * dp));
+            bodyBox.addView(c2, topLp(8 * dp));
 
-        LinearLayout c3 = card();
-        LinearLayout r = new LinearLayout(c);
-        r.setOrientation(HORIZONTAL);
+            LinearLayout c3 = card();
+            LinearLayout r = new LinearLayout(c);
+            r.setOrientation(HORIZONTAL);
 
-        LinearLayout left = new LinearLayout(c);
-        left.setOrientation(VERTICAL);
-        left.addView(tv(I18n.tr("Cores"), 12, TXT, true));
-        left.addView(segRow("cores", new String[][]{
-            {"1", I18n.tr("Auto")},
-            {"0", I18n.tr("All on")}
-        }, v -> host.onCommand("SET core_park " + v)), topLp(4 * dp));
-        r.addView(left, weightLp(1f, 0, 8 * dp));
+            LinearLayout left = new LinearLayout(c);
+            left.setOrientation(VERTICAL);
+            left.addView(tv(I18n.tr("Cores"), 12, TXT, true));
+            left.addView(segRow("cores", new String[][]{
+                {"1", I18n.tr("Auto")},
+                {"0", I18n.tr("All on")}
+            }, v -> {
+                putOptCfg("core_park", v);
+                host.onCommand("SET core_park " + v);
+            }), topLp(4 * dp));
+            r.addView(left, weightLp(1f, 0, 8 * dp));
 
-        LinearLayout right = new LinearLayout(c);
-        right.setOrientation(VERTICAL);
-        right.addView(tv(I18n.tr("Memory"), 12, TXT, true));
-        right.addView(segRow("mem", new String[][]{
-            {"1", I18n.tr("Auto")},
-            {"0", I18n.tr("Off")}
-        }, v -> host.onCommand("SET mem_tune " + v)), topLp(4 * dp));
-        r.addView(right, weightLp(1f, 0, 0));
+            LinearLayout right = new LinearLayout(c);
+            right.setOrientation(VERTICAL);
+            right.addView(tv(I18n.tr("Memory"), 12, TXT, true));
+            right.addView(segRow("mem", new String[][]{
+                {"1", I18n.tr("Auto")},
+                {"0", I18n.tr("Off")}
+            }, v -> {
+                putOptCfg("mem_tune", v);
+                host.onCommand("SET mem_tune " + v);
+            }), topLp(4 * dp));
+            r.addView(right, weightLp(1f, 0, 0));
 
-        c3.addView(r);
-        bodyBox.addView(c3, topLp(8 * dp));
+            c3.addView(r);
+            c3.addView(tv(I18n.tr("Custom Charge Limit"), 12, TXT, true), topLp(10 * dp));
+            c3.addView(segRow("charge_cap", new String[][]{
+                {"0", I18n.tr("Off")}, {"70", "70%"}, {"80", "80%"}, {"85", "85%"}, {"90", "90%"}
+            }, v -> {
+                putOptCfg("charge_cap", v);
+                host.onCommand("SET charge_cap " + v);
+            }), topLp(4 * dp));
+            bodyBox.addView(c3, topLp(8 * dp));
+        } else {
+            LinearLayout cBat = card();
+            cBat.addView(tv(I18n.tr("Battery Protection"), 13, TXT, true));
+            cBat.addView(toggleRow("sys_direct_pwr", "Direct Power Supply (Bypass)",
+                    "Power Thor directly from USB without charging battery", "SYS_SET direct_pwr "));
+            cBat.addView(toggleRow("sys_charge_80", "80% Charge Limit",
+                    "Stop charging at 80% via battery controller", "SYS_SET charge_80 "));
+            cBat.addView(toggleRow("sys_charge_5v", "5V Charge Limit",
+                    "Limit USB input to cool 5V charging", "SYS_SET charge_5v "));
+            cBat.addView(toggleRow("sys_soh_protect", "SoH Battery Protect",
+                    "Protect battery voltage when health drops below 80%", "SYS_SET soh_protect "));
+            bodyBox.addView(cBat, topLp(8 * dp));
+        }
     }
 
     private void applyPower(JSONObject st, JSONObject cfg) {
-        setSw("gov_fan", "1".equals(cfg.optString("gov_fan", "1")));
+        if (st == null || cfg == null) return;
+        String emode = cfg.optString("engine_mode", "thor");
+        if (!emode.equals(builtEngineMode)) {
+            selectTab("power");
+            return;
+        }
+        boolean aynOn = "ayn".equals(emode);
         int fm = st.optInt("fan_manual", -1);
         int fp = st.optInt("fan_pct", 0);
         boolean isAuto = fm < 0;
@@ -2349,7 +2788,7 @@ public final class ThorManagerView extends LinearLayout {
             int fState = (isAuto ? 1 : 0) | ((acc() & 0xFFFFFF) << 2);
             if (fState != lastFanAutoState) {
                 lastFanAutoState = fState;
-                btnFanAuto.setBackground(pill(isAuto ? acc() : CARD2, isAuto ? acc() : BORDER, 10 * dp));
+                btnFanAuto.setBackground(pill(isAuto ? acc() : chipCol(), isAuto ? acc() : BORDER, 10 * dp));
                 btnFanAuto.setTextColor(isAuto ? onAcc() : MUTED);
             }
         }
@@ -2360,20 +2799,31 @@ public final class ThorManagerView extends LinearLayout {
                     ? (I18n.tr("Manual") + " " + fm + "%")
                     : (I18n.tr("Auto") + " (" + fp + "%)"));
         }
-        if (sbPower != null && !dragPower) {
-            int pw = st.optInt("power_limit_w", 0);
-            int p = pw <= 0 ? 0 : (8 + Math.round((pw - 3) * 92f / 12f));
-            if (sbPower.getProgress() != p) sbPower.setProgress(p);
-            VoimaStyle.setTextIfChanged(lblPower, pw <= 0 ? I18n.tr("Off") : (pw + " W"));
+        if (!aynOn) {
+            setSw("gov_fan", "1".equals(cfg.optString("gov_fan", "1")));
+            if (sbPower != null && !dragPower) {
+                int pw = st.optInt("power_limit_w", 0);
+                int p = pw <= 0 ? 0 : (8 + Math.round((pw - 3) * 92f / 12f));
+                if (sbPower.getProgress() != p) sbPower.setProgress(p);
+                VoimaStyle.setTextIfChanged(lblPower, pw <= 0 ? I18n.tr("Off") : (pw + " W"));
+            }
+            setSeg("tlim", cfg.optString("temp_limit", "85"));
+            setSeg("cores", cfg.optString("core_park", "1"));
+            setSeg("mem", cfg.optString("mem_tune", "1"));
+            setSeg("charge_cap", cfg.optString("charge_cap", "0"));
+        } else {
+            if (lastSys != null) {
+                setSw("sys_direct_pwr", "1".equals(lastSys.optString("direct_pwr", st.optBoolean("direct_power", false) ? "1" : "0")));
+                setSw("sys_charge_80", "1".equals(lastSys.optString("charge_80", "0")));
+                setSw("sys_charge_5v", "1".equals(lastSys.optString("charge_5v", "0")));
+                setSw("sys_soh_protect", "1".equals(lastSys.optString("soh_protect", "1")));
+            } else {
+                setSw("sys_direct_pwr", st.optBoolean("direct_power", false));
+            }
         }
-        setSeg("tlim", cfg.optString("temp_limit", "85"));
-        setSeg("cores", cfg.optString("core_park", "1"));
-        setSeg("mem", cfg.optString("mem_tune", "1"));
     }
 
-    // ─── TAB 8: SYSTEM (AYN Stock Quick Tiles) ────────────────────────────────
-
-    // ─── TABS: APPS, GUIDE & TOP SCREEN VIEWS (v6.2.0 / v5.8.0 Parity) ────────
+    // ─── TABS: APPS, GUIDE, TOP SCREEN VIEWS & TOOLS ──────────────────────────
 
     private void buildApps() {
         LinearLayout hdr = card();
@@ -2381,7 +2831,7 @@ public final class ThorManagerView extends LinearLayout {
         hdr.addView(info);
         LinearLayout ctrl = new LinearLayout(c);
         ctrl.setOrientation(HORIZONTAL);
-        ctrl.addView(pillBtn(I18n.tr("Hide"), CARD2, TXT, BORDER, v -> host.onCommand("DECK_HIDE")), weightLp(1f, 0, 6 * dp));
+        ctrl.addView(pillBtn(I18n.tr("Hide"), chipCol(), TXT, BORDER, v -> host.onCommand("DECK_HIDE")), weightLp(1f, 0, 6 * dp));
         ctrl.addView(pillBtn(I18n.tr("Close"), RED_BG, 0xFFFFE4E4, RED_STROKE, v -> host.onCommand("DECK_CLOSE")), weightLp(1f, 0, 0));
         hdr.addView(ctrl, topLp(6 * dp));
         bodyBox.addView(hdr);
@@ -2409,7 +2859,7 @@ public final class ThorManagerView extends LinearLayout {
                 }
                 final String comp = a.optString("comp");
                 String label = a.optString("name", a.optString("pkg"));
-                TextView btn = pillBtn(label, CARD2, TXT, BORDER, v -> {
+                TextView btn = pillBtn(label, chipCol(), TXT, BORDER, v -> {
                     host.onCommand("DECK_OPEN " + comp);
                     host.onShowGrip();
                 });
@@ -2427,8 +2877,14 @@ public final class ThorManagerView extends LinearLayout {
     }
 
     private void buildGuide() {
-        final String gName = lastSt != null && !lastSt.optString("game", "").isEmpty()
-                ? lastSt.optString("game") : "Zelda";
+        final String gName = lastSt != null ? lastSt.optString("game", "") : "";
+        if (gName.isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(tv(I18n.tr("No active game"), 14, TXT, true));
+            empty.addView(tv(I18n.tr("Launch a game to view matching guides"), 12, MUTED, false), topLp(4 * dp));
+            bodyBox.addView(empty);
+            return;
+        }
         LinearLayout topCard = card();
         topCard.addView(tv(I18n.tr("Guide") + " · " + gName, 13.5f, TXT, true));
         final boolean[] wantVid = {false};
@@ -2450,7 +2906,7 @@ public final class ThorManagerView extends LinearLayout {
                     final String url = it.optString("url");
                     LinearLayout row = new LinearLayout(c);
                     row.setOrientation(VERTICAL);
-                    row.setBackground(pill(CARD2, BORDER, 12 * dp));
+                    row.setBackground(pill(chipCol(), BORDER, 12 * dp));
                     row.setPadding(12 * dp, 10 * dp, 12 * dp, 10 * dp);
                     row.addView(tv(I18n.tr(it.optString("title")), 13, TXT, true));
                     row.addView(tv(it.optString("src"), 11, MUTED, false));
@@ -2466,17 +2922,17 @@ public final class ThorManagerView extends LinearLayout {
         LinearLayout modeRow = new LinearLayout(c);
         modeRow.setOrientation(HORIZONTAL);
         TextView bWr = pillBtn(I18n.tr("Written"), acc(), onAcc(), acc(), null);
-        TextView bVd = pillBtn(I18n.tr("Videos"), CARD2, TXT, BORDER, null);
+        TextView bVd = pillBtn(I18n.tr("Videos"), chipCol(), TXT, BORDER, null);
         bWr.setOnClickListener(v -> {
             wantVid[0] = false;
             bWr.setBackground(pill(acc(), acc(), 10 * dp)); bWr.setTextColor(onAcc());
-            bVd.setBackground(pill(CARD2, BORDER, 10 * dp)); bVd.setTextColor(TXT);
+            bVd.setBackground(pill(chipCol(), BORDER, 10 * dp)); bVd.setTextColor(TXT);
             load.run();
         });
         bVd.setOnClickListener(v -> {
             wantVid[0] = true;
             bVd.setBackground(pill(acc(), acc(), 10 * dp)); bVd.setTextColor(onAcc());
-            bWr.setBackground(pill(CARD2, BORDER, 10 * dp)); bWr.setTextColor(TXT);
+            bWr.setBackground(pill(chipCol(), BORDER, 10 * dp)); bWr.setTextColor(TXT);
             load.run();
         });
         modeRow.addView(bWr, weightLp(1f, 0, 6 * dp));
@@ -2495,21 +2951,27 @@ public final class ThorManagerView extends LinearLayout {
             {"topleft", "Top Left"}, {"topright", "Top Right"}, {"center", "Center"},
             {"bottomleft", "Bottom Left"}, {"bottomright", "Bottom Right"}, {"full", "Whole Screen"}
         };
+        Map<String, TextView> viewMap = new LinkedHashMap<>();
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(c);
             row.setOrientation(HORIZONTAL);
             for (int col = 0; col < 3; col++) {
                 final String pv = presets[r * 3 + col][0];
                 final String lbl = presets[r * 3 + col][1];
-                row.addView(pillBtn(I18n.tr(lbl), CARD2, TXT, BORDER, v -> {
+                TextView btn = pillBtn(I18n.tr(lbl), chipCol(), TXT, BORDER, v -> {
+                    setSeg("views", pv);
                     host.onCommand("VIEWS_SET " + pv);
-                    tvCur.setText(I18n.tr(lbl) + " (" + pv + ")");
+                    tvCur.setText(I18n.tr(lbl));
                     host.onShowGrip();
-                }), weightLp(1f, 0, col < 2 ? 6 * dp : 0));
+                });
+                row.addView(btn, weightLp(1f, 0, col < 2 ? 6 * dp : 0));
+                viewMap.put(pv, btn);
             }
             c1.addView(row, topLp(8 * dp));
         }
+        segGroups.put("views", viewMap);
         c1.addView(pillBtn(I18n.tr("Off"), RED_BG, 0xFFFFE4E4, RED_STROKE, v -> {
+            setSeg("views", "");
             host.onCommand("VIEWS_SET");
             tvCur.setText(I18n.tr("Off"));
         }), topLp(8 * dp));
@@ -2518,7 +2980,13 @@ public final class ThorManagerView extends LinearLayout {
         host.onQueryJson("VIEWS_GET", r -> {
             if (!"views".equals(curTab) || r == null) return;
             String sp = r.optString("views", "");
-            tvCur.setText(sp.isEmpty() ? I18n.tr("Off") : ("Crop: " + sp));
+            setSeg("views", sp);
+            String shown = I18n.tr("Off");
+            for (String[] pr : presets) {
+                if (pr[0].equals(sp)) { shown = I18n.tr(pr[1]); break; }
+            }
+            if (!sp.isEmpty() && shown.equals(I18n.tr("Off"))) shown = sp;
+            tvCur.setText(shown);
         });
     }
 
@@ -2530,8 +2998,8 @@ public final class ThorManagerView extends LinearLayout {
                 {"night", "Dark Mode"}
             },
             {
+                {"dim", "Extra Dim"},
                 {"stayon", "Stay Awake"},
-                {"shot", "Screenshot"},
                 {"swap", "Swap Screens"}
             },
             {
@@ -2546,14 +3014,61 @@ public final class ThorManagerView extends LinearLayout {
             row.setOrientation(HORIZONTAL);
             for (int col = 0; col < grid[r].length; col++) {
                 final String id = grid[r][col][0];
-                TextView tile = pillBtn(I18n.tr(grid[r][col][1]), CARD, TXT, BORDER, v -> onSysTile(id));
+                TextView tile = pillBtn(I18n.tr(grid[r][col][1]), cardCol(), TXT, BORDER, v -> onSysTile(id));
                 tile.setTextSize(13);
-                tile.setPadding(8 * dp, 18 * dp, 8 * dp, 18 * dp);
+                tile.setPadding(8 * dp, 16 * dp, 8 * dp, 16 * dp);
                 row.addView(tile, weightLp(1f, 0, col < 2 ? 8 * dp : 0));
                 sysTiles.put(id, tile);
             }
             bodyBox.addView(row, topLp(r == 0 ? 0 : 8 * dp));
         }
+
+        // Quick Theme & Surface switcher card (live on Display 4 without leaving a game)
+        LinearLayout thCard = card();
+        LinearLayout thHdr = new LinearLayout(c);
+        thHdr.setOrientation(HORIZONTAL);
+        thHdr.setGravity(Gravity.CENTER_VERTICAL);
+        thHdr.addView(tv(I18n.tr("Theme"), 13, TXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout surfRow = segRow("tm_surface", new String[][]{
+            {"oled", "OLED"},
+            {"tinted", I18n.tr("Tinted")},
+            {"slate", I18n.tr("Slate")}
+        }, v -> {
+            putOptCfg("theme_surface", v);
+            ThemeAcc.setSurface(c, v);
+            host.onCommandSilent("SET theme_surface " + v);
+            refreshTheme();
+        });
+        thHdr.addView(surfRow, new LinearLayout.LayoutParams(220 * dp, ViewGroup.LayoutParams.WRAP_CONTENT));
+        thCard.addView(thHdr);
+
+        String[] quickThemes = {"oled", "blue", "cyan", "green", "purple", "pink", "red", "orange", "gold", "material"};
+        LinearLayout dotRow = new LinearLayout(c);
+        dotRow.setOrientation(HORIZONTAL);
+        dotRow.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < quickThemes.length; i++) {
+            final String tn = quickThemes[i];
+            int col = ThemeAcc.colorFor(c, tn);
+            LinearLayout slot = new LinearLayout(c);
+            slot.setGravity(Gravity.CENTER);
+            View dot = new View(c);
+            dot.setBackground(VoimaStyle.circleRing(col, VoimaStyle.BORDER, 1));
+            dot.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                putOptSt("theme", tn);
+                ThemeAcc.set(c, tn);
+                host.onCommand("THEME_SET " + tn);
+                refreshTheme();
+            });
+            slot.addView(dot, new LinearLayout.LayoutParams(30 * dp, 30 * dp));
+            dotRow.addView(slot, weightLp(1f, 0, 0));
+            themeDotViews.put(tn, dot);
+        }
+        thCard.addView(dotRow, topLp(10 * dp));
+        bodyBox.addView(thCard, topLp(8 * dp));
+
+        updateExtraDimButtons();
     }
 
     private void onSysTile(String id) {
@@ -2579,6 +3094,7 @@ public final class ThorManagerView extends LinearLayout {
                 host.onCommand("SYS_SET night " + (next ? "1" : "0"));
                 break;
             }
+            case "dim": host.onToggleExtraDim(); break;
             case "stayon": {
                 boolean next = !(lastSys != null && "1".equals(lastSys.optString("stayon", "0")));
                 putOptSys("stayon", next ? "1" : "0");
@@ -2586,7 +3102,6 @@ public final class ThorManagerView extends LinearLayout {
                 host.onCommand("SYS_SET stayon " + (next ? "1" : "0"));
                 break;
             }
-            case "shot": host.onCommand("SCREENSHOT"); break;
             case "swap": host.onCommand("SWAP_SCREENS"); break;
             case "clean": host.onCommand("ACTION clean"); break;
             case "clip": {
@@ -2603,6 +3118,17 @@ public final class ThorManagerView extends LinearLayout {
     private void applySystem(JSONObject st) {
         styleTile("wifi", st.optBoolean("wifi_on", false));
         styleTile("bt", st.optBoolean("bt_on", false));
+        styleTile("dim", extraDimOn);
+        setSeg("tm_surface", ThemeAcc.surface());
+        String curTh = ThemeAcc.name();
+        if (!curTh.equals(lastThemeDotName)) {
+            lastThemeDotName = curTh;
+            for (Map.Entry<String, View> e : themeDotViews.entrySet()) {
+                int col = ThemeAcc.colorFor(c, e.getKey());
+                boolean sel = e.getKey().equals(curTh);
+                e.getValue().setBackground(VoimaStyle.circleRing(col, sel ? WHITE : VoimaStyle.BORDER, sel ? 3 * dp : 1));
+            }
+        }
         TextView clipTile = sysTiles.get("clip");
         if (clipTile != null) {
             boolean rec = st.optBoolean("recording", false);
@@ -2610,7 +3136,7 @@ public final class ThorManagerView extends LinearLayout {
             if (rState != lastClipRecState) {
                 lastClipRecState = rState;
                 clipTile.setText(I18n.tr(rec ? "Stop Clip" : "Record Clip"));
-                clipTile.setBackground(pill(rec ? RED_BG : CARD, rec ? RED_STROKE : BORDER, 14 * dp));
+                clipTile.setBackground(pill(rec ? RED_BG : cardCol(), rec ? RED_STROKE : BORDER, 14 * dp));
                 clipTile.setTextColor(rec ? VoimaStyle.RED_TXT : TXT);
             }
         }
@@ -2627,7 +3153,7 @@ public final class ThorManagerView extends LinearLayout {
         Integer prev = sysTileState.get(id);
         if (prev != null && prev == sig) return;
         sysTileState.put(id, sig);
-        t.setBackground(pill(on ? acc() : CARD, on ? acc() : BORDER, 14 * dp));
+        t.setBackground(pill(on ? acc() : cardCol(), on ? acc() : BORDER, 14 * dp));
         t.setTextColor(on ? onAcc() : TXT);
     }
 
@@ -2668,7 +3194,7 @@ public final class ThorManagerView extends LinearLayout {
         Map<String, TextView> map = new LinkedHashMap<>();
         for (int i = 0; i < items.length; i++) {
             final String val = items[i][0];
-            TextView b = pillBtn(items[i][1], CARD2, TXT, BORDER, v -> {
+            TextView b = pillBtn(items[i][1], chipCol(), TXT, BORDER, v -> {
                 setSeg(group, val);
                 cb.onPick(val);
             });
@@ -2689,7 +3215,7 @@ public final class ThorManagerView extends LinearLayout {
         for (Map.Entry<String, TextView> e : map.entrySet()) {
             boolean on = e.getKey().equals(val);
             TextView b = e.getValue();
-            b.setBackground(pill(on ? acc() : CARD2, on ? acc() : BORDER, 10 * dp));
+            b.setBackground(pill(on ? acc() : chipCol(), on ? acc() : BORDER, 10 * dp));
             b.setTextColor(on ? onAcc() : TXT);
         }
     }
@@ -2714,11 +3240,15 @@ public final class ThorManagerView extends LinearLayout {
             if (cmdPrefix.startsWith("SYS_SET ")) {
                 String sk = cmdPrefix.substring("SYS_SET ".length()).trim();
                 putOptSys(sk, v);
+                if ("direct_pwr".equals(sk)) putOptSt("direct_power", on);
+                else if ("haptic".equals(sk)) putOptSt("vib_on", on);
                 host.onCommandSilent(cmdPrefix + v);
             } else {
                 if (cmdPrefix.startsWith("SET ")) {
                     String ck = cmdPrefix.substring("SET ".length()).trim();
                     putOptCfg(ck, v);
+                } else if ("SET_GYRO_L2 ".equals(cmdPrefix)) {
+                    putOptSt("gyro_l2", on);
                 }
                 host.onCommandSilent(cmdPrefix + v);
             }
@@ -2736,7 +3266,7 @@ public final class ThorManagerView extends LinearLayout {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(VERTICAL);
-        l.setBackground(VoimaStyle.card(CARD, 20 * dp));
+        l.setBackground(VoimaStyle.card(cardCol(), 20 * dp));
         l.setPadding(14 * dp, 12 * dp, 14 * dp, 12 * dp);
         return l;
     }

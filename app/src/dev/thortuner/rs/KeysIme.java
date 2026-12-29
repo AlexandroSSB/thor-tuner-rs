@@ -99,6 +99,7 @@ public class KeysIme extends InputMethodService {
     }
 
     void show(EditorInfo ei) {
+        ThemeAcc.init(this);
         main.removeCallbacks(off);
         if (keys != null && !docked && !keys.isAttachedToWindow()) hide();
         if (keys == null) {
@@ -347,7 +348,13 @@ public class KeysIme extends InputMethodService {
         @Override
         protected void onDraw(Canvas c) {
             if (n < 0) layout();
-            c.drawColor(BLACK);
+            int bgCol = VoimaStyle.BG;
+            int keyCol = VoimaStyle.CHIP;
+            int fnCol = VoimaStyle.CARD;
+            int edgeCol = VoimaStyle.BORDER;
+            int accCol = ThemeAcc.accent(getContext());
+            int onAccCol = ThemeAcc.onAccent();
+            c.drawColor(bgCol);
             int W = getWidth(), H = getHeight();
             float bar = H * 0.12f;
             p.setTextAlign(Paint.Align.LEFT);
@@ -369,35 +376,39 @@ public class KeysIme extends InputMethodService {
             if (padMode) {
                 float rad = Math.min(W, H) * 0.04f;
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFF0A0A0D);
+                p.setColor(fnCol);
                 c.drawRoundRect(padL, padT, padR, padB, rad, rad, p);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(2f);
-                p.setColor(EDGE);
+                p.setColor(edgeCol);
                 c.drawRoundRect(padL, padT, padR, padB, rad, rad, p);
                 p.setStyle(Paint.Style.FILL);
                 float tick = Math.min(W, H) * 0.06f;
-                p.setColor(0xFF282830);
+                p.setColor(accCol);
                 c.drawCircle((padL + padR) / 2, (padT + padB) / 2, 4f, p);
                 p.setTextSize(bar * 0.36f);
-                p.setColor(0xFF454550);
+                p.setColor(MUTE);
                 c.drawText("TOUCHPAD", (padL + padR) / 2, (padT + padB) / 2 + tick, p);
             }
             for (int i = 0; i < n; i++) {
                 float[] k = kx[i];
                 String l = kl[i];
                 boolean on = held(i) || (l.equals(SHIFT) && (shift || caps)) || (l.equals(PAD) && padMode);
+                boolean isEnter = l.equals(ENTER);
                 float rad = (k[3] - k[1]) * 0.18f;
                 if (!l.equals(HIDE)) {
-                    boolean fn = l.equals(PAD) || l.length() > 1 || l.equals(SHIFT) || l.equals(BACK) || l.equals(ENTER) || l.equals(LEFT) || l.equals(RIGHT);
-                    p.setColor(on ? WHITE : fn ? EDGE_FN : EDGE);
-                    c.drawRoundRect(k[0], k[1], k[2], k[3] - 2, rad, rad, p);
-                    if (!on) {
-                        p.setColor(fn ? FN : KEY);
+                    boolean fn = l.equals(PAD) || l.length() > 1 || l.equals(SHIFT) || l.equals(BACK) || isEnter || l.equals(LEFT) || l.equals(RIGHT);
+                    if (on || isEnter) {
+                        p.setColor(on && isEnter ? WHITE : accCol);
+                        c.drawRoundRect(k[0], k[1], k[2], k[3] - 2, rad, rad, p);
+                    } else {
+                        p.setColor(fn ? EDGE_FN : edgeCol);
+                        c.drawRoundRect(k[0], k[1], k[2], k[3] - 2, rad, rad, p);
+                        p.setColor(fn ? fnCol : keyCol);
                         c.drawRoundRect(k[0], k[1] + 1.5f, k[2], k[3], rad, rad, p);
                     }
                 }
-                String t = l.equals(ENTER) ? enterLabel()
+                String t = isEnter ? enterLabel()
                         : l.equals(PAD) ? (padMode ? "KEYS" : "PAD")
                         : l.equals(SPACE) ? ""
                         : l.equals(SHIFT) && caps ? "⇪"
@@ -405,7 +416,7 @@ public class KeysIme extends InputMethodService {
                 boolean word = t.length() > 1;
                 float kh = k[3] - k[1];
                 p.setTextSize(word ? kh * 0.28f : kh * 0.42f);
-                p.setColor(on ? BLACK : l.equals(HIDE) ? MUTE : WHITE);
+                p.setColor((on || isEnter) ? (on && isEnter ? BLACK : onAccCol) : l.equals(HIDE) ? MUTE : WHITE);
                 float cx = (k[0] + k[2]) / 2, cy = (k[1] + k[3]) / 2;
                 float max = (k[2] - k[0]) * 0.74f, w = p.measureText(t);
                 if (l.equals(SHIFT) || l.equals(LEFT) || l.equals(RIGHT) || l.equals(HIDE)) {
