@@ -1268,10 +1268,6 @@ public class OverlayService extends Service {
     }
 
     private static GradientDrawable pill(int fill, int stroke, int rad) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setStroke(2, stroke);
-        d.setCornerRadius(rad);
-        return d;
+        return VoimaStyle.pill(fill, stroke, 2, rad);
     }
 }

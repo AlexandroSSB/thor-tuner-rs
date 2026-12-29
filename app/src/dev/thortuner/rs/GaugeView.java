@@ -3,12 +3,14 @@ package dev.thortuner.rs;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.view.View;
 
-// Hardware-accelerated 120 FPS custom views: 270° ring gauge, sparkline chart, and glowing LED preview.
+// Hardware-accelerated 120 FPS custom views: 270° ring gauge, zero-alloc ring-buffer sparkline, and LED preview.
 public final class GaugeView extends View {
     private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -19,9 +21,9 @@ public final class GaugeView extends View {
 
     private float frac = 0f;
     private String value = "-";
-    private String label = "";
+    private final String label;
     private String sub = "";
-    private int color = 0xFFFF8A33;
+    private int color = VoimaStyle.ORANGE;
 
     public GaugeView(Context ctx, String label) {
         super(ctx);
@@ -35,11 +37,11 @@ public final class GaugeView extends View {
         arc.setStrokeCap(Paint.Cap.ROUND);
         arc.setColor(color);
 
-        valP.setColor(0xFFF4F4F7);
+        valP.setColor(VoimaStyle.TXT);
         valP.setTextAlign(Paint.Align.CENTER);
         valP.setFakeBoldText(true);
 
-        lblP.setColor(0xFF9A9AA6);
+        lblP.setColor(VoimaStyle.MUTED);
         lblP.setTextAlign(Paint.Align.CENTER);
 
         subP.setColor(0xFF6E6E78);
@@ -61,6 +63,7 @@ public final class GaugeView extends View {
     protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
         float d = Math.min(w, h * 0.78f);
+        if (d <= 4f) return;
         float sw = Math.max(8f, d * 0.085f);
         track.setStrokeWidth(sw);
         arc.setStrokeWidth(sw);
@@ -86,7 +89,7 @@ public final class GaugeView extends View {
 
     public static int heatColor(int t, int g, int o, int r) {
         if (ThorCore.LOADED) return ThorCore.heatColor(t, g, o, r);
-        return t <= g ? 0xFF34D399 : (t >= r ? 0xFFFF5A4F : 0xFFFF9F0A);
+        return t <= g ? VoimaStyle.GREEN : (t >= r ? VoimaStyle.RED : VoimaStyle.AMBER);
     }
 
     // Glowing dual stick LED preview view
@@ -94,14 +97,14 @@ public final class GaugeView extends View {
         private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int cL = 0xFFFF8A33, cR = 0xFFFF8A33;
+        private int cL = VoimaStyle.ORANGE, cR = VoimaStyle.ORANGE;
 
         public LedPreviewView(Context ctx) {
             super(ctx);
             setDefaultFocusHighlightEnabled(false);
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(2.5f);
-            rim.setColor(0xFF2B2B33);
+            rim.setColor(VoimaStyle.BORDER);
         }
 
         public void setLedString(String s) {
@@ -134,16 +137,18 @@ public final class GaugeView extends View {
                 glow.setColor((c & 0x00FFFFFF) | 0x22000000);
                 cv.drawCircle(cx, cy, r * 1.88f, glow);
             }
-            core.setColor(lit ? c : 0xFF1C1C24);
+            core.setColor(lit ? c : VoimaStyle.CHIP);
             cv.drawCircle(cx, cy, r, core);
-            rim.setColor(lit ? ((c & 0x00FFFFFF) | 0xCC000000) : 0xFF3A3A48);
+            rim.setColor(lit ? ((c & 0x00FFFFFF) | 0xCC000000) : VoimaStyle.BORDER_DIM);
             cv.drawCircle(cx, cy, r, rim);
         }
     }
 
-    // Voimathor-style sparkline chart with soft gradient area fill + live endpoint dot
+    // Zero-allocation circular ring-buffer sparkline with cached gradient area fill
     public static final class SparkView extends View {
-        private final float[] pts = new float[60];
+        private static final int CAP = 60;
+        private final float[] pts = new float[CAP];
+        private int head = 0;
         private int count = 0;
         private final float lo, hi;
         private final int color;
@@ -153,6 +158,7 @@ public final class GaugeView extends View {
         private final Paint gridP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final Path fillPath = new Path();
+        private float cachedShaderH = -1f;
 
         public SparkView(Context ctx, float lo, float hi, int color) {
             super(ctx);
@@ -167,16 +173,17 @@ public final class GaugeView extends View {
             lineP.setColor(color);
             dotP.setStyle(Paint.Style.FILL);
             dotP.setColor(color);
-            gridP.setColor(0x16FFFFFF);
+            gridP.setColor(VoimaStyle.HAIRLINE);
             gridP.setStrokeWidth(1.5f);
         }
 
         public void push(float v) {
-            if (count < pts.length) {
-                pts[count++] = v;
+            if (count < CAP) {
+                pts[(head + count) % CAP] = v;
+                count++;
             } else {
-                System.arraycopy(pts, 1, pts, 0, pts.length - 1);
-                pts[pts.length - 1] = v;
+                pts[head] = v;
+                head = (head + 1) % CAP;
             }
             invalidate();
         }
@@ -187,13 +194,17 @@ public final class GaugeView extends View {
             if (w <= 0 || h <= 0) return;
             cv.drawLine(0, h - 2f, w, h - 2f, gridP);
             if (count == 0) return;
-            fillP.setShader(new android.graphics.LinearGradient(
-                    0, 0, 0, h,
-                    (color & 0x00FFFFFF) | 0x42000000,
-                    (color & 0x00FFFFFF) | 0x04000000,
-                    android.graphics.Shader.TileMode.CLAMP));
+            if (cachedShaderH != h) {
+                cachedShaderH = h;
+                fillP.setShader(new LinearGradient(
+                        0, 0, 0, h,
+                        (color & 0x00FFFFFF) | 0x42000000,
+                        (color & 0x00FFFFFF) | 0x04000000,
+                        Shader.TileMode.CLAMP));
+            }
+            float range = Math.max(1f, hi - lo);
             if (count == 1) {
-                float f = Math.max(0f, Math.min(1f, (pts[0] - lo) / Math.max(1f, hi - lo)));
+                float f = Math.max(0f, Math.min(1f, (pts[head] - lo) / range));
                 float y = h - 6f - f * (h - 12f);
                 fillPath.reset();
                 fillPath.moveTo(0, h - 2f);
@@ -209,10 +220,11 @@ public final class GaugeView extends View {
             path.reset();
             fillPath.reset();
             float lastX = 0f, lastY = h - 6f;
-            int span = Math.max(1, count - 1);
+            int span = count - 1;
             for (int i = 0; i < count; i++) {
                 float x = (w - 6f) * i / (float) span;
-                float f = Math.max(0f, Math.min(1f, (pts[i] - lo) / Math.max(1f, hi - lo)));
+                float val = pts[(head + i) % CAP];
+                float f = Math.max(0f, Math.min(1f, (val - lo) / range));
                 float y = h - 6f - f * (h - 12f);
                 if (i == 0) {
                     path.moveTo(x, y);

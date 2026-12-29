@@ -4,7 +4,7 @@ import org.json.JSONObject;
 
 // Thin Java wrapper over Rust thor-core::ipc_client (persistent TCP loopback to 127.0.0.1:47319).
 public final class DaemonClient {
-    public static final String EXPECTED_VER = "3.1.0-rs";
+    public static final String EXPECTED_VER = "3.1.1-rs";
     private long handle;
 
     public DaemonClient(String token) {

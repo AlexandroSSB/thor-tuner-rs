@@ -24,7 +24,6 @@ import org.json.JSONObject;
 // Modular Phase 3 native OLED pages: System & Themes, Frosty, Apps Manager, Gallery.
 final class PagesExt {
     private static final int CARD = VoimaStyle.CARD;
-    private static final int BORDER = VoimaStyle.HAIRLINE;
     private static final int TXT = VoimaStyle.TXT;
     private static final int MUTED = VoimaStyle.MUTED;
 
@@ -594,10 +593,6 @@ final class PagesExt {
     }
 
     private static GradientDrawable pill(int fill, int stroke, int rad) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setStroke(2, stroke);
-        d.setCornerRadius(rad);
-        return d;
+        return VoimaStyle.pill(fill, stroke, 2, rad);
     }
 }

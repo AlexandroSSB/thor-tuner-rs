@@ -5,7 +5,7 @@
 **The AYN Thor, tuned by itself — rewritten in Rust with a native 120 FPS UI.**<br>
 One zero-WebView, No-Magisk app that runs clocks, refresh rate, fan, both screens, stick LEDs, audio DSP, sleep, and battery for every game you play.
 
-![version](https://img.shields.io/badge/version-3.1.0--rs-FF7A1A?style=flat-square&labelColor=19191B)
+![version](https://img.shields.io/badge/version-3.1.1--rs-FF7A1A?style=flat-square&labelColor=19191B)
 ![device](https://img.shields.io/badge/device-AYN%20Thor-F4F4F5?style=flat-square&labelColor=19191B)
 ![root](https://img.shields.io/badge/root-not%20needed%20(No%20Magisk)-34D399?style=flat-square&labelColor=19191B)
 ![rust](https://img.shields.io/badge/engine-100%25%20Rust%20(zero%20crates)-FF7A1A?style=flat-square&labelColor=19191B)
@@ -16,7 +16,7 @@ One zero-WebView, No-Magisk app that runs clocks, refresh rate, fan, both screen
 
 <img src="docs/screenshots/hero.png" alt="Both screens of the AYN Thor running Thor Tuner RS: native 120 FPS main app on the top screen and live Remote Companion on the bottom screen" width="1000">
 
-<sub>Captured live on a stock unrooted AYN Thor running Thor Tuner RS v3.1.0-rs (English &amp; Spanish auto-detected from system locale).</sub>
+<sub>Captured live on a stock unrooted AYN Thor running Thor Tuner RS v3.1.1-rs (English &amp; Spanish auto-detected from system locale).</sub>
 
 </div>
 

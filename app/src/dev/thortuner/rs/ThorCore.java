@@ -42,7 +42,6 @@ final class ThorCore {
     static native int keysHitTest(float[] flatBoxes, int n, float x, float y);
 
     static native String navStep(String curPage, int dir);
-    static native String effectivePerfStyle(String engineMode, String perfStyle);
     static native String nextPerfMode(String engineMode, String perfStyle, String cur);
     static native String nextFanProfile(int fanManual, String cur);
     static native int nextFpsCap(int cur);

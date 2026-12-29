@@ -77,6 +77,10 @@ public final class MainActivity extends Activity implements RemotePresentation.H
     private int lastAynMask = -1;
     private String lastPerfShown = "";
     private int lastHzShown = -1;
+    private String lastBootShown = "";
+    private int lastReplayShown = -1;
+    private int lastAynChipState = -1;
+    private int lastAynChipAcc = 0;
     private boolean wizardChecked = false;
 
     // 7 Voimathor-style primary tabs (secondary views nested cleanly via sub-pills)
@@ -388,9 +392,14 @@ public final class MainActivity extends Activity implements RemotePresentation.H
 
     private void syncAynChip(boolean ayn) {
         if (aynDot == null || aynTxt == null || aynChipView == null) return;
-        aynChipView.setBackground(VoimaStyle.card(ayn ? VoimaStyle.tintBg(VoimaStyle.CARD, acc(), 0.24f) : VoimaStyle.CHIP, 999 * dp));
-        aynDot.setTextColor(ayn ? acc() : 0xFF555564);
-        aynTxt.setTextColor(ayn ? acc() : MUTED);
+        int state = ayn ? 1 : 0;
+        int curAcc = acc();
+        if (state == lastAynChipState && curAcc == lastAynChipAcc) return;
+        lastAynChipState = state;
+        lastAynChipAcc = curAcc;
+        aynChipView.setBackground(VoimaStyle.card(ayn ? VoimaStyle.tintBg(VoimaStyle.CARD, curAcc, 0.24f) : VoimaStyle.CHIP, 999 * dp));
+        aynDot.setTextColor(ayn ? curAcc : 0xFF555564);
+        aynTxt.setTextColor(ayn ? curAcc : MUTED);
     }
 
     private void addSubPills(String[][] items, String active, java.util.function.Consumer<String> onPick) {
@@ -463,6 +472,8 @@ public final class MainActivity extends Activity implements RemotePresentation.H
         lastAynMask = -1;
         lastPerfShown = "";
         lastHzShown = -1;
+        lastBootShown = "";
+        lastReplayShown = -1;
         contentBox.removeAllViews();
         if (scroller != null) scroller.scrollTo(0, 0);
 
@@ -1779,63 +1790,71 @@ public final class MainActivity extends Activity implements RemotePresentation.H
         String bound = st.optString("bound", "");
         String bootMode = st.optString("boot_mode", "none");
 
-        chipCpu.setText("CPU " + cpuT + "°C");
-        chipCpu.setTextColor(GaugeView.heatColor(cpuT, 72, 86, 96));
-        chipGpu.setText("GPU " + gpuT + "°C");
-        chipGpu.setTextColor(GaugeView.heatColor(gpuT, 72, 86, 96));
-        chipBat.setText(batP + "% · " + batT + "°C");
+        VoimaStyle.setTextIfChanged(chipCpu, "CPU " + cpuT + "°C");
+        VoimaStyle.setTextColorIfChanged(chipCpu, GaugeView.heatColor(cpuT, 72, 86, 96));
+        VoimaStyle.setTextIfChanged(chipGpu, "GPU " + gpuT + "°C");
+        VoimaStyle.setTextColorIfChanged(chipGpu, GaugeView.heatColor(gpuT, 72, 86, 96));
+        VoimaStyle.setTextIfChanged(chipBat, batP + "% · " + batT + "°C");
         if (fps > 0.5 && !gameName.isEmpty()) {
-            chipEng.setText(String.format("%.0f fps", fps));
-            chipEng.setTextColor(tgtFps > 0 && fps >= tgtFps * 0.9 ? 0xFF34D399 : 0xFFFF9F0A);
+            VoimaStyle.setTextIfChanged(chipEng, String.format("%.0f fps", fps));
+            VoimaStyle.setTextColorIfChanged(chipEng, tgtFps > 0 && fps >= tgtFps * 0.9 ? VoimaStyle.GREEN : VoimaStyle.AMBER);
         } else if (isAynMode()) {
-            chipEng.setText("AYN Thor");
-            chipEng.setTextColor(acc());
+            VoimaStyle.setTextIfChanged(chipEng, "AYN Thor");
+            VoimaStyle.setTextColorIfChanged(chipEng, acc());
         } else {
-            chipEng.setText(ex ? "Rust (" + bootMs + "ms)" : I18n.tr("Standby"));
-            chipEng.setTextColor(ex ? 0xFF34D399 : 0xFFFF9F0A);
+            VoimaStyle.setTextIfChanged(chipEng, ex ? "Rust (" + bootMs + "ms)" : I18n.tr("Standby"));
+            VoimaStyle.setTextColorIfChanged(chipEng, ex ? VoimaStyle.GREEN : VoimaStyle.AMBER);
         }
 
         if (btnTakeOver != null) {
-            btnTakeOver.setVisibility(ex && !leg ? View.GONE : View.VISIBLE);
+            int wantVis = (ex && !leg) ? View.GONE : View.VISIBLE;
+            if (btnTakeOver.getVisibility() != wantVis) btnTakeOver.setVisibility(wantVis);
         }
         if (btnCapReplay != null) {
             boolean repOn = st.optBoolean("replay", false);
-            btnCapReplay.setText(I18n.tr(repOn ? "Replay: On" : "Replay"));
-            btnCapReplay.setBackground(VoimaStyle.card(repOn ? acc() : VoimaStyle.CHIP, 14 * dp));
-            btnCapReplay.setTextColor(repOn ? onAcc() : TXT);
+            int repState = repOn ? 1 : 0;
+            if (repState != lastReplayShown) {
+                lastReplayShown = repState;
+                btnCapReplay.setText(I18n.tr(repOn ? "Replay: On" : "Replay"));
+                btnCapReplay.setBackground(VoimaStyle.card(repOn ? acc() : VoimaStyle.CHIP, 14 * dp));
+                btnCapReplay.setTextColor(repOn ? onAcc() : TXT);
+            }
         }
-        if (btnBootRs != null && btnBootLeg != null) {
+        if (btnBootRs != null && btnBootLeg != null && !bootMode.equals(lastBootShown)) {
+            lastBootShown = bootMode;
             boolean isRs = "rs".equals(bootMode);
             boolean isLeg = "legacy".equals(bootMode);
-            btnBootRs.setBackground(pill(isRs ? acc() : 0xFF16161D, isRs ? acc() : 0xFF282834, 8 * dp));
+            btnBootRs.setBackground(pill(isRs ? acc() : VoimaStyle.CHIP, isRs ? acc() : VoimaStyle.BORDER, 14 * dp));
             btnBootRs.setTextColor(isRs ? onAcc() : TXT);
-            btnBootLeg.setBackground(pill(isLeg ? acc() : 0xFF16161D, isLeg ? acc() : 0xFF282834, 8 * dp));
+            btnBootLeg.setBackground(pill(isLeg ? acc() : VoimaStyle.CHIP, isLeg ? acc() : VoimaStyle.BORDER, 14 * dp));
             btnBootLeg.setTextColor(isLeg ? onAcc() : TXT);
         }
 
         if (tvBanner != null) {
+            String banTxt;
             if (ex) {
-                tvBanner.setText(I18n.t(
+                banTxt = I18n.t(
                         "Rust engine active (boot " + bootMs + " ms) · owning fan, thermal guard, LEDs & sleep",
-                        "Motor Rust activo (arranque " + bootMs + " ms) · gestiona ventilador, temperatura, LEDs y reposo"));
+                        "Motor Rust activo (arranque " + bootMs + " ms) · gestiona ventilador, temperatura, LEDs y reposo");
             } else if (leg) {
-                tvBanner.setText(I18n.t(
+                banTxt = I18n.t(
                         "Legacy ThorGov is running side-by-side · tap Take Over to switch exclusive control to Rust",
-                        "ThorGov original está activo en paralelo · pulsa Tomar control para pasar el control a Rust"));
+                        "ThorGov original está activo en paralelo · pulsa Tomar control para pasar el control a Rust");
             } else {
-                tvBanner.setText(I18n.t(
+                banTxt = I18n.t(
                         "Rust daemon connected (boot " + bootMs + " ms)",
-                        "Servicio Rust conectado (arranque " + bootMs + " ms)"));
+                        "Servicio Rust conectado (arranque " + bootMs + " ms)");
             }
+            VoimaStyle.setTextIfChanged(tvBanner, banTxt);
         }
         syncAynChip(isAynMode());
         if (gTemp != null) {
             gTemp.setData((maxT - 30f) / 70f, maxT + "°", "CPU " + cpuT + "° / GPU " + gpuT + "°",
                     GaugeView.heatColor(maxT, 72, 86, 96));
             gGpu.setData(gpuM / (float) gpuMax, gpuM + " MHz", I18n.busyLabel(gpuBusy) + " · DDR " + ddrM, acc());
-            gFan.setData(fanP / 100f, fanP + "%", fanR + " rpm", 0xFF22C7E6);
+            gFan.setData(fanP / 100f, fanP + "%", fanR + " rpm", VoimaStyle.CYAN);
             gBat.setData(batP / 100f, batP + "%", (chg ? "+" : "-") + String.format("%.1f W", batW),
-                    chg ? 0xFF34D399 : 0xFF3D8BFF);
+                    chg ? VoimaStyle.GREEN : VoimaStyle.BLUE);
         }
         if (spTemp != null) spTemp.push(maxT);
         if (spGpu != null) spGpu.push(gpuM);
@@ -1847,8 +1866,8 @@ public final class MainActivity extends Activity implements RemotePresentation.H
                     hasU ? cu.optInt(0) : 0, hasU ? cu.optInt(1) : 0, hasU ? cu.optInt(2) : 0,
                     hasU, I18n.isEs())
                     : gameName;
-            tvGame.setText(line);
-            tvGame.setTextColor(!gameName.isEmpty() ? 0xFF34D399 : acc());
+            VoimaStyle.setTextIfChanged(tvGame, line);
+            VoimaStyle.setTextColorIfChanged(tvGame, !gameName.isEmpty() ? VoimaStyle.GREEN : acc());
         }
         if (tvClocks != null) {
             JSONArray cm = st.optJSONArray("cpu_mhz");
@@ -1856,10 +1875,10 @@ public final class MainActivity extends Activity implements RemotePresentation.H
             String c0 = cm != null ? cm.optInt(0) + "/" + (cc != null ? cc.optInt(0) : 0) : "-";
             String c3 = cm != null ? cm.optInt(1) + "/" + (cc != null ? cc.optInt(1) : 0) : "-";
             String c7 = cm != null ? cm.optInt(2) + "/" + (cc != null ? cc.optInt(2) : 0) : "-";
-            tvClocks.setText("CPU Little " + c0 + " · Mid " + c3 + " · Big " + c7 + " MHz  |  GPU " + gpuM + "/" + gpuMax + " MHz");
+            VoimaStyle.setTextIfChanged(tvClocks, "CPU Little " + c0 + " · Mid " + c3 + " · Big " + c7 + " MHz  |  GPU " + gpuM + "/" + gpuMax + " MHz");
             if (ThorCore.LOADED) {
-                tvMem.setText(ThorCore.fmtMemLine(ramU, ramT, ramA, swp, (float) psi, I18n.isEs()));
-                tvNet.setText(ThorCore.fmtNetLine(st.optString("qdisc", "-"), st.optString("io", "-"),
+                VoimaStyle.setTextIfChanged(tvMem, ThorCore.fmtMemLine(ramU, ramT, ramA, swp, (float) psi, I18n.isEs()));
+                VoimaStyle.setTextIfChanged(tvNet, ThorCore.fmtNetLine(st.optString("qdisc", "-"), st.optString("io", "-"),
                         (float) st.optDouble("free_gb", 0.0), I18n.isEs()));
             }
         }
@@ -2153,12 +2172,9 @@ public final class MainActivity extends Activity implements RemotePresentation.H
         return tv;
     }
 
-    private static GradientDrawable pill(int fill, int stroke, int rad) {
-        GradientDrawable d = new GradientDrawable();
-        int normFill = (fill == 0xFF16161D || fill == 0xFF1A1A24 || fill == 0xFF15151C) ? VoimaStyle.CHIP : fill;
-        d.setColor(normFill);
-        d.setCornerRadius(rad < 42 ? Math.max(rad, 36) : rad);
-        return d;
+    private GradientDrawable pill(int fill, int unusedStroke, int rad) {
+        int normFill = (fill == VoimaStyle.CARD2 || fill == 0xFF1A1A24 || fill == 0xFF15151C) ? VoimaStyle.CHIP : fill;
+        return VoimaStyle.card(normFill, rad < 14 * dp ? Math.max(rad, 12 * dp) : rad);
     }
 
     private void toast(String s) {

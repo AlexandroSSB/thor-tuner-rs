@@ -293,7 +293,7 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
             if peercred_ok || parts.next().unwrap_or("") == state.token {
                 authed = true;
                 let tx = if peercred_ok { "uds" } else { "tcp" };
-                let _ = writeln!(writer, "{{\"ok\":true,\"ver\":\"3.1.0-rs\",\"transport\":\"{}\"}}", tx);
+                let _ = writeln!(writer, "{{\"ok\":true,\"ver\":\"3.1.1-rs\",\"transport\":\"{}\"}}", tx);
                 continue;
             }
             let _ = writeln!(writer, "{{\"ok\":false,\"err\":\"unauthorized\"}}");
@@ -1155,7 +1155,7 @@ fn handle_client(stream: IpcStream, state: Arc<State>, peercred_ok: bool) {
             "EXPORT_REPORT" => {
                 let out_path = "/sdcard/Download/ThorTunerRS_report.txt";
                 let mut report = String::new();
-                report.push_str("=== Thor Tuner RS Diagnostic Report (3.1.0-rs) ===\n");
+                report.push_str("=== Thor Tuner RS Diagnostic Report (3.1.1-rs) ===\n");
                 let t = state.tel.lock().map(|g| g.clone()).unwrap_or_default();
                 report.push_str(&format!("\n--- Health ---\n{}\n", health::report_json(&t)));
                 report.push_str(&format!("\n--- Battery ---\n{}\n", crate::battery::report_json()));

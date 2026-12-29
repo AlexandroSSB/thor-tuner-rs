@@ -25,10 +25,10 @@ public final class ColorPickerView extends LinearLayout {
         String hexForSlot(String slotKey);
     }
 
-    private static final int CARD2 = 0xFF15151C;
-    private static final int BORDER = 0xFF282834;
-    private static final int TXT = 0xFFF2F2F5;
-    private static final int MUTED = 0xFF9696A2;
+    private static final int CARD2 = VoimaStyle.CARD2;
+    private static final int BORDER = VoimaStyle.BORDER;
+    private static final int TXT = VoimaStyle.TXT;
+    private static final int MUTED = VoimaStyle.MUTED;
 
     private final Context c;
     private final int dp;
@@ -43,6 +43,7 @@ public final class ColorPickerView extends LinearLayout {
     private long lastEmitMs = 0L;
 
     private View swatch;
+    private GradientDrawable swatchBg;
     private TextView tvHex, tvR, tvG, tvB;
     private SeekBar sbHue, sbR, sbG, sbB;
 
@@ -56,7 +57,7 @@ public final class ColorPickerView extends LinearLayout {
         this.activeSlot = slotKeys[0];
 
         setOrientation(VERTICAL);
-        setBackground(pill(0xFF0A0A0E, BORDER, 12 * dp));
+        setBackground(VoimaStyle.pill(0xFF0A0A0E, BORDER, 2, 12 * dp));
         setPadding(10 * dp, 8 * dp, 10 * dp, 8 * dp);
 
         // Optional slot selector (e.g. Left / Right / Cycle 3 / Cycle 4)
@@ -94,6 +95,8 @@ public final class ColorPickerView extends LinearLayout {
         if (slotKeys.length > 1) tlp.topMargin = 8 * dp;
 
         swatch = new View(c);
+        swatchBg = VoimaStyle.pill(VoimaStyle.ORANGE, 0xFFFFFFFF, 2, 17 * dp);
+        swatch.setBackground(swatchBg);
         top.addView(swatch, new LinearLayout.LayoutParams(34 * dp, 34 * dp));
 
         tvHex = tv("#FF8A33", 13, TXT, true);
@@ -123,11 +126,11 @@ public final class ColorPickerView extends LinearLayout {
         addView(top, tlp);
 
         // R, G, B fine sliders
-        tvR = tv("255", 11, 0xFFFF5A4F, true);
-        tvG = tv("138", 11, 0xFF34D399, true);
+        tvR = tv("255", 11, VoimaStyle.RED, true);
+        tvG = tv("138", 11, VoimaStyle.GREEN, true);
         tvB = tv("51", 11, 0xFF4C90F0, true);
-        sbR = channelRow("R", 0xFFFF5A4F, tvR, (v, fin) -> { curR = v; syncPreview(true); emit(fin); });
-        sbG = channelRow("G", 0xFF34D399, tvG, (v, fin) -> { curG = v; syncPreview(true); emit(fin); });
+        sbR = channelRow("R", VoimaStyle.RED, tvR, (v, fin) -> { curR = v; syncPreview(true); emit(fin); });
+        sbG = channelRow("G", VoimaStyle.GREEN, tvG, (v, fin) -> { curG = v; syncPreview(true); emit(fin); });
         sbB = channelRow("B", 0xFF4C90F0, tvB, (v, fin) -> { curB = v; syncPreview(true); emit(fin); });
 
         setHex(initialHex);
@@ -164,11 +167,12 @@ public final class ColorPickerView extends LinearLayout {
 
     private void syncPreview(boolean updateHue) {
         int col = Color.rgb(curR, curG, curB);
-        swatch.setBackground(pill(col, 0xFFFFFFFF, 17 * dp));
-        tvHex.setText(String.format(Locale.US, "#%02X%02X%02X", curR, curG, curB));
-        tvR.setText(String.valueOf(curR));
-        tvG.setText(String.valueOf(curG));
-        tvB.setText(String.valueOf(curB));
+        swatchBg.setColor(col);
+        swatch.invalidate();
+        VoimaStyle.setTextIfChanged(tvHex, String.format(Locale.US, "#%02X%02X%02X", curR, curG, curB));
+        VoimaStyle.setTextIfChanged(tvR, String.valueOf(curR));
+        VoimaStyle.setTextIfChanged(tvG, String.valueOf(curG));
+        VoimaStyle.setTextIfChanged(tvB, String.valueOf(curB));
         if (updateHue && sbHue != null) {
             float hue = ThorCore.LOADED ? ThorCore.rgbToHue(curR, curG, curB) : 0f;
             sbHue.setProgress(Math.round(hue));
@@ -189,7 +193,7 @@ public final class ColorPickerView extends LinearLayout {
         for (int i = 0; i < slotBtns.length; i++) {
             if (slotBtns[i] == null) continue;
             boolean on = slotKeys[i].equals(activeSlot);
-            slotBtns[i].setBackground(pill(on ? acc : CARD2, on ? acc : BORDER, 8 * dp));
+            slotBtns[i].setBackground(VoimaStyle.pill(on ? acc : CARD2, on ? acc : BORDER, 2, 8 * dp));
             slotBtns[i].setTextColor(on ? onAcc : MUTED);
         }
     }
@@ -236,13 +240,5 @@ public final class ColorPickerView extends LinearLayout {
         t.setTextColor(col);
         if (bold) t.getPaint().setFakeBoldText(true);
         return t;
-    }
-
-    private static GradientDrawable pill(int fill, int stroke, int rad) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setStroke(2, stroke);
-        d.setCornerRadius(rad);
-        return d;
     }
 }

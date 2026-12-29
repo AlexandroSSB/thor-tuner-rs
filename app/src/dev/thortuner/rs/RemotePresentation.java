@@ -2,12 +2,9 @@ package dev.thortuner.rs;
 
 import android.app.Presentation;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -67,7 +64,7 @@ public final class RemotePresentation extends Presentation {
 
         statusTxt = new TextView(getContext());
         statusTxt.setText(I18n.tr("Connecting..."));
-        statusTxt.setTextColor(0xFF34D399);
+        statusTxt.setTextColor(VoimaStyle.GREEN);
         statusTxt.setTextSize(12f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -189,10 +186,14 @@ public final class RemotePresentation extends Presentation {
         setContentView(root);
     }
 
+    private int lastSelAcc = 0;
+
     public void setSelectedPage(String id) {
-        active = id;
-        int dp = Math.round(getContext().getResources().getDisplayMetrics().density);
         int acc = ThemeAcc.accent(getContext());
+        if (id.equals(active) && acc == lastSelAcc) return;
+        active = id;
+        lastSelAcc = acc;
+        int dp = Math.round(getContext().getResources().getDisplayMetrics().density);
         int activeBg = VoimaStyle.tintBg(VoimaStyle.CARD, acc, 0.24f);
         for (int i = 0; i < PAGES.length; i++) {
             LinearLayout t = tileViews[i];
@@ -241,11 +242,11 @@ public final class RemotePresentation extends Presentation {
 
         if (fps > 0.5 && !gameName.isEmpty()) {
             String bStr = bound.isEmpty() ? "" : " · " + I18n.boundLabel(bound);
-            statusTxt.setText(String.format("%s · %.0f fps%s", gameName, fps, bStr));
-            statusTxt.setTextColor(0xFF34D399);
+            VoimaStyle.setTextIfChanged(statusTxt, String.format("%s · %.0f fps%s", gameName, fps, bStr));
+            VoimaStyle.setTextColorIfChanged(statusTxt, VoimaStyle.GREEN);
         } else {
-            statusTxt.setText(ex ? I18n.tr("Rust Engine Active") : I18n.tr("Rust Monitor (Standby)"));
-            statusTxt.setTextColor(ex ? 0xFF34D399 : 0xFFFF9F0A);
+            VoimaStyle.setTextIfChanged(statusTxt, ex ? I18n.tr("Rust Engine Active") : I18n.tr("Rust Monitor (Standby)"));
+            VoimaStyle.setTextColorIfChanged(statusTxt, ex ? VoimaStyle.GREEN : VoimaStyle.AMBER);
         }
 
         int tLim = 85;
@@ -256,8 +257,8 @@ public final class RemotePresentation extends Presentation {
                 I18n.limitLabel(tLim), GaugeView.heatColor(maxT, 55, 72, Math.max(76, tLim - 3)));
         gGpu.setData(gpuM / (float) gpuMax, gpuM + "", I18n.busyLabel(gpuBusy), ThemeAcc.accent(getContext()));
         gBat.setData(batP / 100f, batP + "%", (chg ? "+" : "-") + String.format("%.1fW", batW),
-                chg ? 0xFF34D399 : (batP <= 15 ? 0xFFFF5A4F : 0xFF3D8BFF));
-        gFan.setData(fanP / 100f, fanP + "%", fanR + " rpm", 0xFF22C7E6);
+                chg ? VoimaStyle.GREEN : (batP <= 15 ? VoimaStyle.RED : VoimaStyle.BLUE));
+        gFan.setData(fanP / 100f, fanP + "%", fanR + " rpm", VoimaStyle.CYAN);
     }
 
     @Override

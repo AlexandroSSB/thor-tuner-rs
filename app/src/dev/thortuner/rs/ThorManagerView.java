@@ -56,7 +56,7 @@ public final class ThorManagerView extends LinearLayout {
     private static final int WHITE = 0xFFF2F2F5;
     private static final int RED_BG = 0xFF7A1E22;
     private static final int RED_STROKE = 0xFFA63238;
-    private static final int GREEN = 0xFF34D399;
+    private static final int GREEN = VoimaStyle.GREEN;
 
     private int acc() { return ThemeAcc.accent(c); }
     private int onAcc() { return ThemeAcc.onAccent(); }
@@ -110,6 +110,12 @@ public final class ThorManagerView extends LinearLayout {
     private View tabBarWrap, mediaPill;
     private TextView tvClock, tvGameChip, btnCloseGame, tvStatusWifi, tvStatusBat, tvMediaTitle, btnMediaPlay, btnAynChip;
     private boolean lastAynMode = false;
+    private final Date tmpDate = new Date();
+    private int lastMonBtnMask = -1;
+    private int lastFanAutoState = -1;
+    private int lastClipRecState = -1;
+    private String lastSwatchHex = "";
+    private final Map<String, Integer> sysTileState = new LinkedHashMap<>();
     private final Map<String, TextView> tabBtns = new LinkedHashMap<>();
     private final Map<String, OdinWidgets.IconBadge> dockIcons = new LinkedHashMap<>();
     private final Map<String, TextView> dockLabels = new LinkedHashMap<>();
@@ -270,7 +276,8 @@ public final class ThorManagerView extends LinearLayout {
         applyingUi = true;
         try {
             // Top slim status bar (like AYN Thor stock: clock left, Wi-Fi + battery right)
-            tvClock.setText(fmtClock.format(new Date()));
+            tmpDate.setTime(System.currentTimeMillis());
+            VoimaStyle.setTextIfChanged(tvClock, fmtClock.format(tmpDate));
             String xh = st.optString("crosshair", "");
             if (!xh.isEmpty()) crosshairMode = xh;
             String game = st.optString("game", "");
@@ -279,23 +286,22 @@ public final class ThorManagerView extends LinearLayout {
             if (hasGame) {
                 String gLabel = game.isEmpty() ? pkg : game;
                 if (gLabel.length() > 18) gLabel = gLabel.substring(0, 17) + "…";
-                tvGameChip.setText(gLabel);
-                tvGameChip.setVisibility(VISIBLE);
-                btnCloseGame.setText(I18n.tr("Close"));
-                btnCloseGame.setVisibility(VISIBLE);
+                VoimaStyle.setTextIfChanged(tvGameChip, gLabel);
+                if (tvGameChip.getVisibility() != VISIBLE) tvGameChip.setVisibility(VISIBLE);
+                if (btnCloseGame.getVisibility() != VISIBLE) btnCloseGame.setVisibility(VISIBLE);
             } else {
-                tvGameChip.setVisibility(GONE);
-                btnCloseGame.setVisibility(GONE);
+                if (tvGameChip.getVisibility() != GONE) tvGameChip.setVisibility(GONE);
+                if (btnCloseGame.getVisibility() != GONE) btnCloseGame.setVisibility(GONE);
             }
             boolean wifi = st.optBoolean("wifi_on", false);
             double kbps = st.optDouble("net_kbps", 0.0);
             String netStr = kbps >= 1024.0
                     ? String.format(Locale.US, "%.1fMB/S", kbps / 1024.0)
                     : String.format(Locale.US, "%.1fKB/S", kbps);
-            tvStatusWifi.setText(wifi ? (netStr + " · Wi-Fi") : I18n.tr("Wi-Fi Off"));
-            tvStatusWifi.setTextColor(wifi ? TXT : MUTED);
+            VoimaStyle.setTextIfChanged(tvStatusWifi, wifi ? (netStr + " · Wi-Fi") : I18n.tr("Wi-Fi Off"));
+            VoimaStyle.setTextColorIfChanged(tvStatusWifi, wifi ? TXT : MUTED);
             boolean chg = st.optBoolean("bat_chg", false);
-            tvStatusBat.setText((chg ? "⚡ " : "") + st.optInt("bat_pct", 0) + "%");
+            VoimaStyle.setTextIfChanged(tvStatusBat, (chg ? "⚡ " : "") + st.optInt("bat_pct", 0) + "%");
             boolean aynNow = st.optJSONObject("cfg") != null
                     && "ayn".equals(st.optJSONObject("cfg").optString("engine_mode", "thor"));
             if (btnAynChip != null && aynNow != lastAynMode) {
@@ -555,9 +561,14 @@ public final class ThorManagerView extends LinearLayout {
         segGroups.clear();
         segSelected.clear();
         sysTiles.clear();
+        sysTileState.clear();
         bentoIcons.clear();
         bentoLabels.clear();
         swatchViews.clear();
+        lastMonBtnMask = -1;
+        lastFanAutoState = -1;
+        lastClipRecState = -1;
+        lastSwatchHex = "";
         gFps = gTemp = gRam = null;
         ringCpu = ringGpu = ringPwr = ringRam = null;
         tvHeroPill = tvHeroFps = tvBentoTemp = tvBentoFan = null;
@@ -829,10 +840,10 @@ public final class ThorManagerView extends LinearLayout {
         });
         VoimaStyle.attachPressScale(ringCard);
 
-        ringCpu = new OdinWidgets.MiniRing(c, "CPU", "GHz", 0xFFE040FB);
-        ringGpu = new OdinWidgets.MiniRing(c, "GPU", "MHz", 0xFF22C7E6);
-        ringPwr = new OdinWidgets.MiniRing(c, "PWR", "W",   0xFFFF8A33);
-        ringRam = new OdinWidgets.MiniRing(c, "RAM", "GB",  0xFF34D399);
+        ringCpu = new OdinWidgets.MiniRing(c, "CPU", "GHz", VoimaStyle.PURPLE);
+        ringGpu = new OdinWidgets.MiniRing(c, "GPU", "MHz", VoimaStyle.CYAN);
+        ringPwr = new OdinWidgets.MiniRing(c, "PWR", "W",   VoimaStyle.ORANGE);
+        ringRam = new OdinWidgets.MiniRing(c, "RAM", "GB",  VoimaStyle.GREEN);
         for (View rv : new View[]{ringCpu, ringGpu, ringPwr, ringRam}) {
             ringCard.addView(rv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
@@ -1213,16 +1224,16 @@ public final class ThorManagerView extends LinearLayout {
         boolean hasGame = !st.optString("pkg", "").isEmpty();
         double fps = st.optDouble("fps", 0.0);
         double shownFps = (hasGame && fps > 0.5) ? fps : hz;
-        tvHeroFps.setText(String.format(Locale.US, "%.0f", shownFps));
+        VoimaStyle.setTextIfChanged(tvHeroFps, String.format(Locale.US, "%.0f", shownFps));
         if (heroSpark != null) heroSpark.push((float) shownFps);
         if (tvHeroFt != null) {
             double ft = st.optDouble("ft_avg", 0.0);
             if (ft <= 0.1 && shownFps > 0.5) ft = 1000.0 / shownFps;
-            tvHeroFt.setText(String.format(Locale.US, "%.0f ms", ft));
+            VoimaStyle.setTextIfChanged(tvHeroFt, String.format(Locale.US, "%.0f ms", ft));
         }
 
-        tvBentoTemp.setText(st.optInt("max_t", 0) + "°C");
-        tvBentoFan.setText(st.optInt("fan_pct", 0) + "%");
+        VoimaStyle.setTextIfChanged(tvBentoTemp, st.optInt("max_t", 0) + "°C");
+        VoimaStyle.setTextIfChanged(tvBentoFan, st.optInt("fan_pct", 0) + "%");
 
         // 4 Mini Rings (dynamic hardware ceilings from daemon, zero hardcoded SoC clocks)
         JSONArray cm = st.optJSONArray("cpu_mhz");
@@ -1324,8 +1335,8 @@ public final class ThorManagerView extends LinearLayout {
         if (b != null) b.setState(on, acc());
         TextView t = bentoLabels.get(id);
         if (t != null) {
-            t.setText(label);
-            t.setTextColor(on ? WHITE : 0xFFB8B8C8);
+            VoimaStyle.setTextIfChanged(t, label);
+            VoimaStyle.setTextColorIfChanged(t, on ? WHITE : VoimaStyle.SUB);
         }
     }
 
@@ -1446,13 +1457,6 @@ public final class ThorManagerView extends LinearLayout {
         l.setOrientation(VERTICAL);
         l.setBackground(VoimaStyle.card(CARD, 24 * dp));
         return l;
-    }
-
-    private static int mixAccentBg(int acc) {
-        int r = ((acc >> 16) & 255) / 3;
-        int g = ((acc >> 8) & 255) / 3;
-        int b = (acc & 255) / 3;
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     // ─── TAB 1: MONITOR ───────────────────────────────────────────────────────
@@ -1585,7 +1589,7 @@ public final class ThorManagerView extends LinearLayout {
                 hasGame ? String.format(Locale.US, "%.0f", fps) : "--",
                 hasGame ? ("/" + target + " fps") : I18n.tr("Idle"),
                 fpsCol);
-        subFps.setText(hasGame && ftAvg > 0
+        VoimaStyle.setTextIfChanged(subFps, hasGame && ftAvg > 0
                 ? String.format(Locale.US, "%.1f ms · max %.0f", ftAvg, ftWorst)
                 : (st.optInt("hz", 120) + " Hz"));
 
@@ -1598,7 +1602,7 @@ public final class ThorManagerView extends LinearLayout {
         }
         gTemp.setData(maxT / 100f, maxT + "°", I18n.limitLabel(lim),
                 GaugeView.heatColor(maxT, 55, 72, Math.max(78, lim)));
-        subTemp.setText(String.format(Locale.US, "C %d° · G %d° · %drpm",
+        VoimaStyle.setTextIfChanged(subTemp, String.format(Locale.US, "C %d° · G %d° · %drpm",
                 st.optInt("cpu_t", 0), st.optInt("gpu_t", 0), st.optInt("fan_rpm", 0)));
 
         int rUsed = st.optInt("ram_used", 0);
@@ -1607,13 +1611,13 @@ public final class ThorManagerView extends LinearLayout {
         float rFrac = rUsed / (float) rTot;
         gRam.setData(rFrac, String.format(Locale.US, "%.1fG", rUsed / 1024f),
                 String.format(Locale.US, "/%.0fG", rTot / 1024f),
-                rFrac > 0.85f ? 0xFFFF5A4F : rFrac > 0.72f ? acc() : GREEN);
-        subRam.setText(String.format(Locale.US, "%.1fG free · PSI %.1f%%",
+                rFrac > 0.85f ? VoimaStyle.RED : rFrac > 0.72f ? acc() : GREEN);
+        VoimaStyle.setTextIfChanged(subRam, String.format(Locale.US, "%.1fG free · PSI %.1f%%",
                 rAvail / 1024f, st.optDouble("psi", 0.0)));
 
         if (spark != null) {
             spark.push(hasGame ? (float) fps : (float) maxT);
-            tvSparkHdr.setText(hasGame
+            VoimaStyle.setTextIfChanged(tvSparkHdr, hasGame
                     ? String.format(Locale.US, "%.1f fps · %.1f ms avg · %.0f ms max", fps, ftAvg, ftWorst)
                     : String.format(Locale.US, "%s · %d°C · DDR %d MHz",
                             I18n.tr("Temp"), maxT, st.optInt("ddr_mhz", 0)));
@@ -1628,32 +1632,36 @@ public final class ThorManagerView extends LinearLayout {
             int u = cu != null ? cu.optInt(i, 0) : 0;
             int cap = cc != null ? cc.optInt(i, 0) : 0;
             boolean bad = cerr != null && cerr.optBoolean(i, false);
-            clkMhz[i].setText(m + " MHz");
-            clkSub[i].setText(cap > 0 ? String.format(Locale.US, "%d%% · ≤%d", u, cap)
+            VoimaStyle.setTextIfChanged(clkMhz[i], m + " MHz");
+            VoimaStyle.setTextIfChanged(clkSub[i], cap > 0 ? String.format(Locale.US, "%d%% · ≤%d", u, cap)
                     : String.format(Locale.US, "%d%%", u));
-            clkSub[i].setTextColor(bad ? 0xFFFF5A4F : MUTED);
+            VoimaStyle.setTextColorIfChanged(clkSub[i], bad ? VoimaStyle.RED : MUTED);
         }
-        clkMhz[3].setText(st.optInt("gpu_mhz", 0) + " MHz");
-        clkSub[3].setText(String.format(Locale.US, "%d%% · DDR %d",
+        VoimaStyle.setTextIfChanged(clkMhz[3], st.optInt("gpu_mhz", 0) + " MHz");
+        VoimaStyle.setTextIfChanged(clkSub[3], String.format(Locale.US, "%d%% · DDR %d",
                 st.optInt("gpu_busy", 0), st.optInt("ddr_mhz", 0)));
-        clkSub[3].setTextColor(st.optBoolean("gpu_cap_err", false) ? 0xFFFF5A4F : MUTED);
+        VoimaStyle.setTextColorIfChanged(clkSub[3], st.optBoolean("gpu_cap_err", false) ? VoimaStyle.RED : MUTED);
 
-        if (btnPause != null) {
-            boolean paused = st.optBoolean("game_paused", false);
-            btnPause.setText(I18n.tr(paused ? "Resume" : "Pause"));
-            btnPause.setBackground(pill(paused ? acc() : CARD2, paused ? acc() : BORDER, 10 * dp));
-            btnPause.setTextColor(paused ? onAcc() : TXT);
-        }
-        if (btnReplay != null) {
-            boolean rep = st.optBoolean("replay", false);
-            btnReplay.setBackground(pill(rep ? acc() : CARD2, rep ? acc() : BORDER, 10 * dp));
-            btnReplay.setTextColor(rep ? onAcc() : TXT);
-        }
-        if (btnShotBoth != null) {
-            boolean both = st.optBoolean("shot_both", true);
-            btnShotBoth.setText(I18n.tr(both ? "Both screens" : "Top screen"));
-            btnShotBoth.setBackground(pill(both ? acc() : CARD2, both ? acc() : BORDER, 10 * dp));
-            btnShotBoth.setTextColor(both ? onAcc() : TXT);
+        boolean paused = st.optBoolean("game_paused", false);
+        boolean rep = st.optBoolean("replay", false);
+        boolean both = st.optBoolean("shot_both", true);
+        int monMask = (paused ? 1 : 0) | (rep ? 2 : 0) | (both ? 4 : 0) | ((acc() & 0xFFFFFF) << 4);
+        if (monMask != lastMonBtnMask) {
+            lastMonBtnMask = monMask;
+            if (btnPause != null) {
+                btnPause.setText(I18n.tr(paused ? "Resume" : "Pause"));
+                btnPause.setBackground(pill(paused ? acc() : CARD2, paused ? acc() : BORDER, 10 * dp));
+                btnPause.setTextColor(paused ? onAcc() : TXT);
+            }
+            if (btnReplay != null) {
+                btnReplay.setBackground(pill(rep ? acc() : CARD2, rep ? acc() : BORDER, 10 * dp));
+                btnReplay.setTextColor(rep ? onAcc() : TXT);
+            }
+            if (btnShotBoth != null) {
+                btnShotBoth.setText(I18n.tr(both ? "Both screens" : "Top screen"));
+                btnShotBoth.setBackground(pill(both ? acc() : CARD2, both ? acc() : BORDER, 10 * dp));
+                btnShotBoth.setTextColor(both ? onAcc() : TXT);
+            }
         }
 
         if (tvLogs != null && logs != null && logs.length() > 0) {
@@ -1663,7 +1671,7 @@ public final class ThorManagerView extends LinearLayout {
                 if (i > start) sb.append('\n');
                 sb.append(logs.optString(i, ""));
             }
-            tvLogs.setText(sb.toString());
+            VoimaStyle.setTextIfChanged(tvLogs, sb.toString());
         }
     }
 
@@ -2098,22 +2106,25 @@ public final class ThorManagerView extends LinearLayout {
             if (!led.isEmpty() && !"off".equalsIgnoreCase(led) && !"system".equalsIgnoreCase(led)) {
                 ledSuffix = " · #" + led.replace(",", " / #");
             }
-            tvLedInfo.setText(cfg.optString("led_mode", "ambient").toUpperCase(Locale.US) + ledSuffix);
+            VoimaStyle.setTextIfChanged(tvLedInfo, cfg.optString("led_mode", "ambient").toUpperCase(Locale.US) + ledSuffix);
         }
         String mode = cfg.optString("led_mode", "ambient");
         setSeg("led_mode", mode);
         setSeg("led_mode2", mode);
 
         String c1 = cfg.optString("led_c1", "ff8a33").toLowerCase(Locale.US);
-        for (Map.Entry<String, View> e : swatchViews.entrySet()) {
-            int col = 0xFF000000 | Integer.parseInt(e.getKey(), 16);
-            boolean sel = e.getKey().equals(c1);
-            e.getValue().setBackground(circle(col, sel ? WHITE : BORDER));
+        if (!c1.equals(lastSwatchHex)) {
+            lastSwatchHex = c1;
+            for (Map.Entry<String, View> e : swatchViews.entrySet()) {
+                int col = 0xFF000000 | Integer.parseInt(e.getKey(), 16);
+                boolean sel = e.getKey().equals(c1);
+                e.getValue().setBackground(VoimaStyle.circleRing(col, sel ? WHITE : VoimaStyle.BORDER, sel ? 3 * dp : 1));
+            }
         }
         if (sbLedBri != null && !dragLedBri) {
             int p = clamp(parseInt(cfg.optString("led_bri", "40"), 40), 0, 100);
-            sbLedBri.setProgress(p);
-            lblLedBri.setText(p + "%");
+            if (sbLedBri.getProgress() != p) sbLedBri.setProgress(p);
+            VoimaStyle.setTextIfChanged(lblLedBri, p + "%");
         }
     }
 
@@ -2335,19 +2346,25 @@ public final class ThorManagerView extends LinearLayout {
         boolean isAuto = fm < 0;
         setSeg("fan_prof", isAuto ? cfg.optString("fan_profile", "cool") : "");
         if (btnFanAuto != null) {
-            btnFanAuto.setBackground(pill(isAuto ? acc() : CARD2, isAuto ? acc() : BORDER, 10 * dp));
-            btnFanAuto.setTextColor(isAuto ? onAcc() : MUTED);
+            int fState = (isAuto ? 1 : 0) | ((acc() & 0xFFFFFF) << 2);
+            if (fState != lastFanAutoState) {
+                lastFanAutoState = fState;
+                btnFanAuto.setBackground(pill(isAuto ? acc() : CARD2, isAuto ? acc() : BORDER, 10 * dp));
+                btnFanAuto.setTextColor(isAuto ? onAcc() : MUTED);
+            }
         }
         if (sbFan != null && !dragFan) {
-            sbFan.setProgress(clamp(fm >= 0 ? fm : fp, 0, 100));
-            lblFan.setText(fm >= 0
+            int p = clamp(fm >= 0 ? fm : fp, 0, 100);
+            if (sbFan.getProgress() != p) sbFan.setProgress(p);
+            VoimaStyle.setTextIfChanged(lblFan, fm >= 0
                     ? (I18n.tr("Manual") + " " + fm + "%")
                     : (I18n.tr("Auto") + " (" + fp + "%)"));
         }
         if (sbPower != null && !dragPower) {
             int pw = st.optInt("power_limit_w", 0);
-            sbPower.setProgress(pw <= 0 ? 0 : (8 + Math.round((pw - 3) * 92f / 12f)));
-            lblPower.setText(pw <= 0 ? I18n.tr("Off") : (pw + " W"));
+            int p = pw <= 0 ? 0 : (8 + Math.round((pw - 3) * 92f / 12f));
+            if (sbPower.getProgress() != p) sbPower.setProgress(p);
+            VoimaStyle.setTextIfChanged(lblPower, pw <= 0 ? I18n.tr("Off") : (pw + " W"));
         }
         setSeg("tlim", cfg.optString("temp_limit", "85"));
         setSeg("cores", cfg.optString("core_park", "1"));
@@ -2589,9 +2606,13 @@ public final class ThorManagerView extends LinearLayout {
         TextView clipTile = sysTiles.get("clip");
         if (clipTile != null) {
             boolean rec = st.optBoolean("recording", false);
-            clipTile.setText(I18n.tr(rec ? "Stop Clip" : "Record Clip"));
-            clipTile.setBackground(pill(rec ? RED_BG : CARD, rec ? RED_STROKE : BORDER, 14 * dp));
-            clipTile.setTextColor(rec ? 0xFFFFE4E4 : TXT);
+            int rState = rec ? 1 : 0;
+            if (rState != lastClipRecState) {
+                lastClipRecState = rState;
+                clipTile.setText(I18n.tr(rec ? "Stop Clip" : "Record Clip"));
+                clipTile.setBackground(pill(rec ? RED_BG : CARD, rec ? RED_STROKE : BORDER, 14 * dp));
+                clipTile.setTextColor(rec ? VoimaStyle.RED_TXT : TXT);
+            }
         }
         if (lastSys != null) {
             styleTile("night", "1".equals(lastSys.optString("night", "1")));
@@ -2602,6 +2623,10 @@ public final class ThorManagerView extends LinearLayout {
     private void styleTile(String id, boolean on) {
         TextView t = sysTiles.get(id);
         if (t == null) return;
+        int sig = (on ? 1 : 0) | ((acc() & 0xFFFFFF) << 2);
+        Integer prev = sysTileState.get(id);
+        if (prev != null && prev == sig) return;
+        sysTileState.put(id, sig);
         t.setBackground(pill(on ? acc() : CARD, on ? acc() : BORDER, 14 * dp));
         t.setTextColor(on ? onAcc() : TXT);
     }
@@ -2737,18 +2762,12 @@ public final class ThorManagerView extends LinearLayout {
         return b;
     }
 
-    private static GradientDrawable pill(int fill, int stroke, int rad) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(rad);
-        return d;
+    private static GradientDrawable pill(int fill, int unusedStroke, int rad) {
+        return VoimaStyle.card(fill, rad);
     }
 
-    private static GradientDrawable circle(int fill, int stroke) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(fill);
-        return d;
+    private static GradientDrawable circle(int fill, int unusedStroke) {
+        return VoimaStyle.circle(fill);
     }
 
     private LinearLayout.LayoutParams topLp(int top) {

@@ -75,7 +75,7 @@ fn install_crash_and_signal_hooks() {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(CRASH_LOG) {
-            let _ = writeln!(f, "=== {} panic (3.1.0-rs) ===\n{}\n", ts, info);
+            let _ = writeln!(f, "=== {} panic (3.1.1-rs) ===\n{}\n", ts, info);
         }
         sysfs::gov_unpin_all();
     }));

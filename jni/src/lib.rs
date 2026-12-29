@@ -403,18 +403,6 @@ pub unsafe extern "C" fn Java_dev_thortuner_rs_ThorCore_navStep(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_dev_thortuner_rs_ThorCore_effectivePerfStyle(
-    env: JniEnv,
-    _cls: JObject,
-    engine_mode: JString,
-    perf_style: JString,
-) -> JString {
-    let em = jstring_to_string(env, engine_mode);
-    let ps = jstring_to_string(env, perf_style);
-    string_to_jstring(env, viewmodel::effective_perf_style(&em, &ps))
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn Java_dev_thortuner_rs_ThorCore_nextPerfMode(
     env: JniEnv,
     _cls: JObject,

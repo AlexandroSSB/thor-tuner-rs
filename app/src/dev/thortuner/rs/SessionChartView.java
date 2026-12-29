@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +17,6 @@ final class SessionChartView extends View {
     private final Paint lineP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
-    private final RectF rf = new RectF();
     private final float dp;
     private float maxFps = 60f;
 
@@ -64,26 +62,24 @@ final class SessionChartView extends View {
         float cw = Math.max(10, w - padL - padR);
         float ch = Math.max(10, h - padT - padB);
 
-        rf.set(padL, padT, w - padR, h - padB);
         for (int i = 0; i <= 3; i++) {
             float y = padT + ch * (i / 3f);
             cv.drawLine(padL, y, w - padR, y, gridP);
         }
 
-        // Legend
-        txtP.setColor(0xFF34D399); cv.drawText("FPS (0–" + Math.round(maxFps) + ")", padL, 14 * dp, txtP);
-        txtP.setColor(0xFFFF8A33); cv.drawText("Temp (30–90°C)", padL + 105 * dp, 14 * dp, txtP);
-        txtP.setColor(0xFF22C7E6); cv.drawText("W (0–18W)", padL + 225 * dp, 14 * dp, txtP);
+        txtP.setColor(VoimaStyle.GREEN);  cv.drawText("FPS (0–" + Math.round(maxFps) + ")", padL, 14 * dp, txtP);
+        txtP.setColor(VoimaStyle.ORANGE); cv.drawText("Temp (30–90°C)", padL + 105 * dp, 14 * dp, txtP);
+        txtP.setColor(VoimaStyle.CYAN);   cv.drawText("W (0–18W)", padL + 225 * dp, 14 * dp, txtP);
 
         if (fps.size() < 2) {
-            txtP.setColor(0xFF9696A2);
+            txtP.setColor(VoimaStyle.MUTED);
             cv.drawText(I18n.tr("No CSV samples recorded yet"), padL + 10 * dp, padT + ch * 0.5f, txtP);
             return;
         }
 
-        drawSeries(cv, fps, 0f, maxFps, 0xFF34D399, padL, padT, cw, ch);
-        drawSeries(cv, temp, 30f, 90f, 0xFFFF8A33, padL, padT, cw, ch);
-        drawSeries(cv, watts, 0f, 18f, 0xFF22C7E6, padL, padT, cw, ch);
+        drawSeries(cv, fps, 0f, maxFps, VoimaStyle.GREEN, padL, padT, cw, ch);
+        drawSeries(cv, temp, 30f, 90f, VoimaStyle.ORANGE, padL, padT, cw, ch);
+        drawSeries(cv, watts, 0f, 18f, VoimaStyle.CYAN, padL, padT, cw, ch);
     }
 
     private void drawSeries(Canvas cv, List<Float> vals, float lo, float hi, int col,

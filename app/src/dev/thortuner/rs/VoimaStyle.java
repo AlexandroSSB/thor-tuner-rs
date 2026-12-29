@@ -12,19 +12,33 @@ import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.TextView;
 
 // Voimathor-inspired soft tonal surface system for 120 FPS OLED rendering.
-// Nested borderless rounded surfaces, crisp vector icons, press scale feedback, live FanCurveView.
+// Centralized palette tokens, shared crisp vector icons, zero-alloc live FanCurveView, and diff helpers.
 final class VoimaStyle {
     static final int BG = 0xFF000000;
     static final int RAIL = 0xFF060608;
     static final int CARD = 0xFF121216;
+    static final int CARD2 = 0xFF16161D;
     static final int CHIP = 0xFF1C1C23;
     static final int CIRCLE_OFF = 0xFF23232C;
+    static final int BORDER = 0xFF282834;
+    static final int BORDER_DIM = 0xFF3A3A46;
     static final int HAIRLINE = 0x16FFFFFF;
     static final int TXT = 0xFFF4F4F8;
     static final int SUB = 0xFFB8B8C6;
     static final int MUTED = 0xFF8E8E9E;
+
+    static final int GREEN = 0xFF34D399;
+    static final int AMBER = 0xFFFF9F0A;
+    static final int ORANGE = 0xFFFF8A33;
+    static final int RED = 0xFFFF5A4F;
+    static final int RED_BG = 0xFF2A1818;
+    static final int RED_TXT = 0xFFFFE4E4;
+    static final int CYAN = 0xFF22C7E6;
+    static final int BLUE = 0xFF3D8BFF;
+    static final int PURPLE = 0xFFE040FB;
 
     static GradientDrawable card(int fill, float radiusPx) {
         GradientDrawable d = new GradientDrawable();
@@ -56,6 +70,14 @@ final class VoimaStyle {
         return d;
     }
 
+    static GradientDrawable circleRing(int fill, int stroke, int strokePx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fill);
+        if (strokePx > 0) d.setStroke(strokePx, stroke);
+        return d;
+    }
+
     static int tintBg(int base, int accent, float alpha) {
         int br = Color.red(base), bg = Color.green(base), bb = Color.blue(base);
         int ar = Color.red(accent), ag = Color.green(accent), ab = Color.blue(accent);
@@ -63,6 +85,22 @@ final class VoimaStyle {
         int g = Math.min(255, Math.round(bg + (ag - bg) * alpha));
         int b = Math.min(255, Math.round(bb + (ab - bb) * alpha));
         return Color.rgb(r, g, b);
+    }
+
+    // Avoids unnecessary TextView relayout/invalidation on 600 ms telemetry ticks.
+    static void setTextIfChanged(TextView tv, CharSequence s) {
+        if (tv == null) return;
+        CharSequence cur = tv.getText();
+        if (s == null) s = "";
+        if (cur == null || !s.toString().contentEquals(cur)) {
+            tv.setText(s);
+        }
+    }
+
+    static void setTextColorIfChanged(TextView tv, int color) {
+        if (tv != null && tv.getCurrentTextColor() != color) {
+            tv.setTextColor(color);
+        }
     }
 
     // Smooth 120 FPS spring-like tactile press scale without intercepting clicks.
@@ -76,6 +114,33 @@ final class VoimaStyle {
             }
             return false;
         });
+    }
+
+    // Shared crisp crescent moon vector (used by NavIcon "sleep" and OdinWidgets "night").
+    static void drawCrescentMoon(Canvas cv, Path path, Paint fill, float cx, float cy, float s, boolean withStar) {
+        path.reset();
+        path.moveTo(cx + s * 0.18f, cy - s * 0.84f);
+        path.cubicTo(cx - s * 0.66f, cy - s * 0.70f, cx - s * 0.84f, cy + s * 0.24f, cx - s * 0.14f, cy + s * 0.76f);
+        path.cubicTo(cx + s * 0.34f, cy + s * 1.00f, cx + s * 0.82f, cy + s * 0.62f, cx + s * 0.84f, cy + s * 0.26f);
+        path.cubicTo(cx + s * 0.28f, cy + s * 0.42f, cx - s * 0.18f, cy + s * 0.02f, cx - s * 0.06f, cy - s * 0.52f);
+        path.cubicTo(cx - s * 0.01f, cy - s * 0.68f, cx + s * 0.08f, cy - s * 0.78f, cx + s * 0.18f, cy - s * 0.84f);
+        path.close();
+        cv.drawPath(path, fill);
+        if (withStar) {
+            cv.drawCircle(cx + s * 0.58f, cy - s * 0.46f, s * 0.12f, fill);
+        }
+    }
+
+    // Shared crisp 6-tooth gear vector (used by NavIcon "system" and OdinWidgets "dock_adv").
+    static void drawGear(Canvas cv, Paint stroke, float cx, float cy, float s) {
+        cv.drawCircle(cx, cy, s * 0.32f, stroke);
+        cv.drawCircle(cx, cy, s * 0.68f, stroke);
+        for (int i = 0; i < 6; i++) {
+            double a = i * Math.PI / 3.0;
+            float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
+            cv.drawLine(cx + cos * s * 0.68f, cy + sin * s * 0.68f,
+                    cx + cos * s * 0.94f, cy + sin * s * 0.94f, stroke);
+        }
     }
 
     // Crisp minimalist vector icons for the 7 Voimathor tabs.
@@ -109,21 +174,27 @@ final class VoimaStyle {
             if (s <= 1f) return;
             float cx = w * 0.5f, cy = h * 0.5f;
             p.setColor(color);
-            p.setStrokeWidth(Math.max(2f, s * 0.21f));
+            p.setStrokeWidth(Math.max(2f, s * 0.20f));
             fill.setColor(color);
 
             switch (id) {
                 case "home":
+                    // Seamless pitched roof + open U-walls (no bar cutting across roof) + doorway
                     path.reset();
-                    path.moveTo(cx - s, cy - s * 0.05f);
+                    path.moveTo(cx - s * 0.92f, cy - s * 0.08f);
                     path.lineTo(cx, cy - s * 0.88f);
-                    path.lineTo(cx + s, cy - s * 0.05f);
+                    path.lineTo(cx + s * 0.92f, cy - s * 0.08f);
                     cv.drawPath(path, p);
-                    rf.set(cx - s * 0.62f, cy - s * 0.14f, cx + s * 0.62f, cy + s * 0.84f);
-                    cv.drawRoundRect(rf, s * 0.18f, s * 0.18f, p);
+                    path.reset();
+                    path.moveTo(cx - s * 0.66f, cy - s * 0.24f);
+                    path.lineTo(cx - s * 0.66f, cy + s * 0.78f);
+                    path.lineTo(cx + s * 0.66f, cy + s * 0.78f);
+                    path.lineTo(cx + s * 0.66f, cy - s * 0.24f);
+                    cv.drawPath(path, p);
+                    rf.set(cx - s * 0.22f, cy + s * 0.22f, cx + s * 0.22f, cy + s * 0.78f);
+                    cv.drawRoundRect(rf, s * 0.10f, s * 0.10f, fill);
                     break;
                 case "display":
-                case "bottom":
                     rf.set(cx - s * 0.80f, cy - s * 0.84f, cx + s * 0.80f, cy - s * 0.10f);
                     cv.drawRoundRect(rf, s * 0.22f, s * 0.22f, p);
                     rf.set(cx - s * 0.80f, cy + s * 0.14f, cx + s * 0.80f, cy + s * 0.84f);
@@ -151,43 +222,31 @@ final class VoimaStyle {
                     path.close();
                     cv.drawPath(path, fill);
                     break;
-                case "sleep": // True crisp crescent moon + small star
-                    path.reset();
-                    path.moveTo(cx + s * 0.18f, cy - s * 0.86f);
-                    path.cubicTo(cx - s * 0.66f, cy - s * 0.72f, cx - s * 0.84f, cy + s * 0.24f, cx - s * 0.14f, cy + s * 0.76f);
-                    path.cubicTo(cx + s * 0.34f, cy + s * 1.02f, cx + s * 0.82f, cy + s * 0.62f, cx + s * 0.84f, cy + s * 0.26f);
-                    path.cubicTo(cx + s * 0.28f, cy + s * 0.42f, cx - s * 0.18f, cy + s * 0.02f, cx - s * 0.06f, cy - s * 0.54f);
-                    path.cubicTo(cx - s * 0.01f, cy - s * 0.70f, cx + s * 0.08f, cy - s * 0.80f, cx + s * 0.18f, cy - s * 0.86f);
-                    path.close();
-                    cv.drawPath(path, fill);
-                    cv.drawCircle(cx + s * 0.58f, cy - s * 0.46f, s * 0.12f, fill);
+                case "sleep":
+                    drawCrescentMoon(cv, path, fill, cx, cy, s, true);
                     break;
-                case "lights": // Crisp lightbulb + base
-                    cv.drawCircle(cx, cy - s * 0.24f, s * 0.56f, p);
-                    cv.drawLine(cx - s * 0.28f, cy + s * 0.32f, cx - s * 0.22f, cy + s * 0.58f, p);
-                    cv.drawLine(cx + s * 0.28f, cy + s * 0.32f, cx + s * 0.22f, cy + s * 0.58f, p);
-                    cv.drawLine(cx - s * 0.26f, cy + s * 0.60f, cx + s * 0.26f, cy + s * 0.60f, p);
-                    cv.drawLine(cx - s * 0.16f, cy + s * 0.86f, cx + s * 0.16f, cy + s * 0.86f, p);
+                case "lights":
+                    // Open bulb arc joining cleanly to tapered neck + screw base
+                    rf.set(cx - s * 0.56f, cy - s * 0.84f, cx + s * 0.56f, cy + s * 0.28f);
+                    cv.drawArc(rf, 132f, 276f, false, p);
+                    cv.drawLine(cx - s * 0.37f, cy + s * 0.14f, cx - s * 0.26f, cy + s * 0.52f, p);
+                    cv.drawLine(cx + s * 0.37f, cy + s * 0.14f, cx + s * 0.26f, cy + s * 0.52f, p);
+                    cv.drawLine(cx - s * 0.26f, cy + s * 0.56f, cx + s * 0.26f, cy + s * 0.56f, p);
+                    cv.drawLine(cx - s * 0.16f, cy + s * 0.84f, cx + s * 0.16f, cy + s * 0.84f, p);
                     break;
                 case "system":
                 default:
-                    cv.drawCircle(cx, cy, s * 0.32f, p);
-                    cv.drawCircle(cx, cy, s * 0.70f, p);
-                    for (int i = 0; i < 6; i++) {
-                        double a = i * Math.PI / 3.0;
-                        cv.drawLine(
-                                cx + (float) Math.cos(a) * s * 0.70f,
-                                cy + (float) Math.sin(a) * s * 0.70f,
-                                cx + (float) Math.cos(a) * s * 0.96f,
-                                cy + (float) Math.sin(a) * s * 0.96f, p);
-                    }
+                    drawGear(cv, p, cx, cy, s);
                     break;
             }
         }
     }
 
-    // Voimathor power.png inspired live Rust PWM Fan Curve visualization.
+    // Zero-allocation live Rust PWM Fan Curve visualization matching daemon/src/governor.rs 1:1.
     static final class FanCurveView extends View {
+        private static final int[] GRID_PCTS = {0, 50, 100};
+        private static final int[] GRID_DEGS = {40, 55, 70, 85};
+
         private final Paint zoneP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint gridP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint lineP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -199,12 +258,16 @@ final class VoimaStyle {
         private final Path linePath = new Path();
         private final Path fillPath = new Path();
         private final RectF rf = new RectF();
+        private final float[] ptT = new float[4];
+        private final float[] ptPct = new float[4];
 
         private String profile = "cool";
         private int curTemp = 45;
         private int curFan = 0;
         private int tempLimit = 85;
-        private int accent = 0xFFFF8A33;
+        private int accent = ORANGE;
+        private float cachedTop = -1f, cachedH = -1f;
+        private int cachedAcc = 0;
 
         FanCurveView(Context ctx) {
             super(ctx);
@@ -242,14 +305,33 @@ final class VoimaStyle {
             invalidate();
         }
 
-        // Mirrors daemon Rust PWM curves (35°C..95°C -> fan %).
-        private static int[][] pointsFor(String prof) {
-            switch (prof) {
-                case "off":      return new int[][]{{35,0},{60,0},{78,0},{86,55},{95,100}};
-                case "quiet":    return new int[][]{{35,0},{58,20},{72,32},{82,52},{92,85}};
-                case "balanced": return new int[][]{{35,0},{52,20},{66,38},{78,62},{90,95}};
-                case "max":      return new int[][]{{35,70},{50,82},{65,92},{78,100},{95,100}};
-                default:         return new int[][]{{35,0},{48,22},{62,48},{75,74},{88,100}}; // cool
+        // Mirrors daemon/src/governor.rs PWM curves (FAN_MIN=7%, FAN_MAX=100%, emergency at limit-2).
+        private int fillCurvePoints() {
+            float emerg = Math.max(60f, Math.min(93f, tempLimit - 2f));
+            switch (profile) {
+                case "off":
+                    ptT[0] = 35f;   ptPct[0] = 0f;
+                    ptT[1] = emerg; ptPct[1] = 0f;
+                    ptT[2] = emerg + 1f; ptPct[2] = 100f;
+                    ptT[3] = 95f;   ptPct[3] = 100f;
+                    return 4;
+                case "max":
+                    ptT[0] = 35f; ptPct[0] = 100f;
+                    ptT[1] = 65f; ptPct[1] = 100f;
+                    ptT[2] = 95f; ptPct[2] = 100f;
+                    return 3;
+                default: {
+                    float lo, hi;
+                    if ("cool".equals(profile)) { lo = 45f; hi = 72f; }
+                    else if ("balanced".equals(profile)) { lo = 50f; hi = 78f; }
+                    else { lo = 55f; hi = 82f; } // quiet
+                    hi = Math.min(hi, Math.max(lo + 5f, tempLimit - 3f));
+                    ptT[0] = 35f; ptPct[0] = 7f;
+                    ptT[1] = lo;  ptPct[1] = 7f;
+                    ptT[2] = hi;  ptPct[2] = 100f;
+                    ptT[3] = 95f; ptPct[3] = 100f;
+                    return 4;
+                }
             }
         }
 
@@ -261,9 +343,8 @@ final class VoimaStyle {
             float gw = w - padL - padR, gh = h - padT - padB;
             float minT = 35f, maxT = 95f;
 
-            // Soft thermal background bands (cool / warm / hot)
             rf.set(padL, padT, padL + gw, padT + gh);
-            zoneP.setColor(0xFF16161D);
+            zoneP.setColor(CARD2);
             cv.drawRoundRect(rf, 16f, 16f, zoneP);
             float x72 = padL + gw * ((72f - minT) / (maxT - minT));
             float x85 = padL + gw * ((85f - minT) / (maxT - minT));
@@ -274,31 +355,29 @@ final class VoimaStyle {
             zoneP.setColor(0x18FF5A4F);
             cv.drawRect(x85, padT, padL + gw, padT + gh, zoneP);
 
-            // Horizontal gridlines (0/50/100%) + axis labels
             lblP.setTextSize(Math.max(18f, h * 0.095f));
             lblP.setTextAlign(Paint.Align.RIGHT);
-            for (int pct : new int[]{0, 50, 100}) {
+            for (int pct : GRID_PCTS) {
                 float y = padT + gh * (1f - pct / 100f);
                 cv.drawLine(padL, y, padL + gw, y, gridP);
                 cv.drawText(pct + "%", padL - 8f, y + lblP.getTextSize() * 0.35f, lblP);
             }
             lblP.setTextAlign(Paint.Align.CENTER);
-            for (int deg : new int[]{40, 55, 70, 85}) {
+            for (int deg : GRID_DEGS) {
                 float x = padL + gw * ((deg - minT) / (maxT - minT));
                 cv.drawText(deg + "°", x, padT + gh + lblP.getTextSize() * 1.25f, lblP);
             }
 
-            // Temperature ceiling vertical dashed line
-            float limX = padL + gw * (Math.max(0f, Math.min(1f, (tempLimit - minT) / (maxT - minT))));
+            float limX = padL + gw * Math.max(0f, Math.min(1f, (tempLimit - minT) / (maxT - minT)));
             cv.drawLine(limX, padT, limX, padT + gh, dashP);
 
-            // Curve path + translucent gradient fill
-            int[][] pts = pointsFor(profile);
+            int n = fillCurvePoints();
             linePath.reset();
             fillPath.reset();
-            for (int i = 0; i < pts.length; i++) {
-                float x = padL + gw * ((pts[i][0] - minT) / (maxT - minT));
-                float y = padT + gh * (1f - pts[i][1] / 100f);
+            float lastX = padL;
+            for (int i = 0; i < n; i++) {
+                float x = padL + gw * ((ptT[i] - minT) / (maxT - minT));
+                float y = padT + gh * (1f - ptPct[i] / 100f);
                 if (i == 0) {
                     linePath.moveTo(x, y);
                     fillPath.moveTo(x, padT + gh);
@@ -307,37 +386,40 @@ final class VoimaStyle {
                     linePath.lineTo(x, y);
                     fillPath.lineTo(x, y);
                 }
+                lastX = x;
             }
-            float lastX = padL + gw * ((pts[pts.length - 1][0] - minT) / (maxT - minT));
             fillPath.lineTo(lastX, padT + gh);
             fillPath.close();
 
-            fillP.setShader(new LinearGradient(0, padT, 0, padT + gh,
-                    (accent & 0x00FFFFFF) | 0x44000000,
-                    (accent & 0x00FFFFFF) | 0x04000000,
-                    Shader.TileMode.CLAMP));
+            if (cachedTop != padT || cachedH != gh || cachedAcc != accent) {
+                cachedTop = padT;
+                cachedH = gh;
+                cachedAcc = accent;
+                fillP.setShader(new LinearGradient(0, padT, 0, padT + gh,
+                        (accent & 0x00FFFFFF) | 0x44000000,
+                        (accent & 0x00FFFFFF) | 0x04000000,
+                        Shader.TileMode.CLAMP));
+            }
             cv.drawPath(fillPath, fillP);
 
             lineP.setColor(accent);
             cv.drawPath(linePath, lineP);
 
-            // Control-point dots
             dotP.setColor(accent);
-            for (int[] pt : pts) {
-                float x = padL + gw * ((pt[0] - minT) / (maxT - minT));
-                float y = padT + gh * (1f - pt[1] / 100f);
+            for (int i = 0; i < n; i++) {
+                float x = padL + gw * ((ptT[i] - minT) / (maxT - minT));
+                float y = padT + gh * (1f - ptPct[i] / 100f);
                 cv.drawCircle(x, y, 7f, dotP);
                 cv.drawCircle(x, y, 7f, dotRingP);
             }
 
-            // Live operating point (amber glow dot + crosshair guides)
             float liveX = padL + gw * Math.max(0f, Math.min(1f, (curTemp - minT) / (maxT - minT)));
             float liveY = padT + gh * (1f - Math.max(0f, Math.min(100f, curFan)) / 100f);
             cv.drawLine(padL, liveY, liveX, liveY, dashP);
             cv.drawLine(liveX, liveY, liveX, padT + gh, dashP);
             dotP.setColor(0x44FF9F0A);
             cv.drawCircle(liveX, liveY, 17f, dotP);
-            dotP.setColor(0xFFFF9F0A);
+            dotP.setColor(AMBER);
             cv.drawCircle(liveX, liveY, 8.5f, dotP);
         }
     }
